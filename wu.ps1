@@ -9,7 +9,8 @@
         6) Repair Windows   7) Clean Up Disk Space   8) Update History
         9) Install PDFcraft   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
         12) Add 'wu' Command (then just type wu)   13) Enable SSH to this Computer
-        14) Enable RDP Connections to this Computer   15) Reboot this Computer
+        14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
+        r) Reboot   q) Quit
 
     With options (skip the menu):
         & ([scriptblock]::Create((irm https://andrewpayne68.github.io/wu))) -ListOnly
@@ -1538,6 +1539,120 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         if ((Test-Path (Join-Path $apps 'winget.exe')) -and -not (($env:Path -split ';') -contains $apps)) { $env:Path = $env:Path.TrimEnd(';') + ';' + $apps }
     }   # end Invoke-AppInstallerPart
 
+    # ================================================================ 15. DEBLOAT EDGE
+    # Microsoft Edge's own policies (HKLM\SOFTWARE\Policies\Microsoft\Edge, for every user), the
+    # documented way to switch features off: Edge enforces them and updates don't turn them back on.
+    # Edge opens to a plain new tab page with just the search box: no news, background image or
+    # quick links. Edge then says "Your browser is managed by your organization", which is
+    # normal whenever policies are set. An undo .reg file is saved to Documents first.
+    $edgePolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+    function Invoke-EdgeDebloat {
+        $policies = @(
+            # Start-up and new tab page: just the search box.
+            ,@('RestoreOnStartup', 5, 'Open a new tab page at start-up')
+            ,@('NewTabPageContentEnabled', 0, 'No Microsoft News or content feed on new tabs')
+            ,@('NewTabPageAllowedBackgroundTypes', 3, 'No background image on new tabs')
+            ,@('NewTabPageQuickLinksEnabled', 0, 'No quick links (sponsored sites) on new tabs')
+            ,@('NewTabPageHideDefaultTopSites', 1, 'Hide the default top sites')
+            ,@('NewTabPageAppLauncherEnabled', 0, 'No app launcher button on new tabs')
+            ,@('NewTabPageBingChatEnabled', 0, 'No Copilot/Bing chat in the new tab search box')
+            # Microsoft extras.
+            ,@('HubsSidebarEnabled', 0, 'No sidebar (Copilot, Shopping, Tools)')
+            ,@('Microsoft365CopilotChatIconEnabled', 0, 'No Copilot button in the toolbar')
+            ,@('EdgeShoppingAssistantEnabled', 0, 'No shopping coupons and price comparisons')
+            ,@('ShowMicrosoftRewards', 0, 'No Microsoft Rewards')
+            ,@('EdgeCollectionsEnabled', 0, 'No Collections')
+            ,@('EdgeFollowEnabled', 0, 'No "Follow creators"')
+            ,@('EdgeEDropEnabled', 0, 'No Drop (file sharing between devices)')
+            ,@('QuickSearchShowMiniMenu', 0, 'No mini menu when you select text')
+            ,@('WebWidgetAllowed', 0, 'No Edge bar search widget on the desktop')
+            # Nagging and tracking.
+            ,@('HideFirstRunExperience', 1, 'Skip the first-run setup pages')
+            ,@('ShowRecommendationsEnabled', 0, 'No feature recommendations or pop-ups')
+            ,@('SpotlightExperiencesAndRecommendationsEnabled', 0, 'No Microsoft promotions')
+            ,@('PromotionalTabsEnabled', 0, 'No promotional tabs')
+            ,@('DefaultBrowserSettingsCampaignEnabled', 0, 'No "make Edge your default browser" prompts')
+            ,@('PersonalizationReportingEnabled', 0, 'Don''t use browsing for ads and personalisation')
+            ,@('UserFeedbackAllowed', 0, 'No feedback prompts')
+            ,@('DiagnosticData', 0, 'Send only required diagnostic data')
+            # Not running when closed.
+            ,@('StartupBoostEnabled', 0, 'No Startup Boost (Edge preloading when Windows starts)')
+            ,@('BackgroundModeEnabled', 0, 'Don''t keep running in the background after closing')
+        )
+
+        Write-Heading 'DEBLOAT MICROSOFT EDGE'
+        Write-Line '  Edge will open to a plain new tab page with just the search box: no news, background' Gray
+        Write-Line '  image, quick links or Copilot. It also turns off:' Gray
+        Write-Line '  - the sidebar, Copilot button, shopping, Rewards, Collections, Follow, Drop and the Edge bar' Gray
+        Write-Line '  - promotions, "make Edge your default" prompts, first-run pages and feedback prompts' Gray
+        Write-Line '  - ads personalisation (only required diagnostic data is sent)' Gray
+        Write-Line '  - Startup Boost and running in the background after you close Edge' Gray
+        Write-Line
+        Write-Line ("  {0} Edge policies for every user on this PC. An undo file is saved first." -f $policies.Count) DarkGray
+        Write-Line '  Edge will then show "Your browser is managed by your organization". That''s normal with policies.' DarkGray
+        Write-Line
+        $ans = Read-Host '  Debloat Edge? [Y/n]'
+        Write-Line
+        if ($ans -match '^\s*(n|no|q)') { Write-Line '  Nothing changed.' Gray; Write-Line; return }
+
+        # Undo file: puts each policy back as it was (or removes it if it wasn't set).
+        $docs = [Environment]::GetFolderPath('MyDocuments')
+        if (-not $docs -or -not (Test-Path $docs)) { $docs = $env:USERPROFILE }
+        $undo = Join-Path $docs ('wu-edge-undo-{0}.reg' -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        $item = Get-Item -LiteralPath $edgePolicyKey -ErrorAction SilentlyContinue
+        $lines = New-Object System.Collections.Generic.List[string]
+        $lines.Add('Windows Registry Editor Version 5.00')
+        $lines.Add('')
+        $lines.Add("; Undo for wu option 15 (Debloat Microsoft Edge), made $(Get-Date -Format 'yyyy-MM-dd HH:mm'). Double-click to restore, then restart Edge.")
+        $lines.Add('')
+        $lines.Add('[' + ($edgePolicyKey -replace '^HKLM:', 'HKEY_LOCAL_MACHINE') + ']')
+        foreach ($p in $policies) {
+            $old = if ($item) { $item.GetValue($p[0], $null) } else { $null }
+            if ($null -eq $old) { $lines.Add(('"{0}"=-' -f $p[0])) }
+            elseif ($item.GetValueKind($p[0]) -eq 'DWord') { $lines.Add(('"{0}"=dword:{1:x8}' -f $p[0], [uint32]([int64]$old -band 0xFFFFFFFF))) }
+            else { $lines.Add(('; {0} had a value type this undo file can''t hold, so it''s not restored' -f $p[0])) }
+        }
+        try {
+            [IO.File]::WriteAllText($undo, (($lines -join "`r`n") + "`r`n"), [Text.Encoding]::Unicode)
+            Write-Line ("  Undo file: {0}" -f $undo) DarkGray
+        } catch {
+            Write-Line ("  Couldn't save the undo file ({0}), so nothing was changed." -f $_.Exception.Message) Red
+            Write-Line; return
+        }
+
+        $ok = 0; $failed = @()
+        try { if (-not (Test-Path $edgePolicyKey)) { $null = New-Item $edgePolicyKey -Force -ErrorAction Stop } }
+        catch { Write-Line ("  Couldn't create the Edge policy key: {0}" -f $_.Exception.Message) Red; Write-Line; return }
+        foreach ($p in $policies) {
+            try {
+                New-ItemProperty -LiteralPath $edgePolicyKey -Name $p[0] -Value $p[1] -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+                $ok++
+                Write-Line ('  OK      {0}' -f $p[2]) Green
+            } catch {
+                $failed += $p[0]
+                Write-Line ('  FAILED  {0}: {1}' -f $p[2], $_.Exception.Message) Red
+            }
+        }
+        Write-Line
+        Write-Line ("  {0} of {1} Edge settings applied." -f $ok, $policies.Count) $(if ($failed.Count) { 'Yellow' } else { 'Green' })
+
+        # Edge reads policies when it starts, so offer to close it.
+        $running = @(Get-Process msedge -ErrorAction SilentlyContinue)
+        if ($running.Count) {
+            $a = Read-Host '  Edge is open. Close it now so the changes apply when you reopen it? Unsaved form data is lost. [Y/n]'
+            if ($a -notmatch '^\s*(n|no|q)') {
+                $running | Stop-Process -Force -ErrorAction SilentlyContinue
+                Write-Line '  Edge closed. Open it again to see the clean start page.' Green
+            } else {
+                Write-Line '  Close and reopen Edge to see the changes.' DarkGray
+            }
+        } else {
+            Write-Line '  Open Edge to see the clean start page.' DarkGray
+        }
+        Write-Line '  To check: type  edge://policy  in Edge''s address bar. To undo: double-click the undo file, then restart Edge.' DarkGray
+        Write-Line
+    }
+
     # ================================================================ WINDOWS TWEAKS
     # Andy's recommended customisations (from win10-viseffects2.reg), applied to the current user.
     # Left out of the original .reg: values that are Windows' own state rather than settings
@@ -2783,7 +2898,7 @@ public static class WuSrApi {
         "Add 'wu' Command"
         'Enable SSH to this Computer'
         'Enable RDP Connections to this Computer'
-        'Reboot this Computer'
+        'Debloat Microsoft Edge'
     )
     while ($true) {
         $w = Get-ConsoleWidth
@@ -2794,6 +2909,8 @@ public static class WuSrApi {
             Write-Line $menu[$m] Gray
         }
         Write-Line
+        Write-Line ('  {0,3}  ' -f 'r') White -NoNewline
+        Write-Line 'Reboot' Gray
         Write-Line ('  {0,3}  ' -f 'q') White -NoNewline
         Write-Line 'Quit' Gray
         Write-Line
@@ -2817,7 +2934,8 @@ public static class WuSrApi {
         elseif ($choice -eq '12') { Install-WuCommand }
         elseif ($choice -eq '13') { Enable-SshServer }
         elseif ($choice -eq '14') { Enable-RdpServer }
-        elseif ($choice -eq '15') {
+        elseif ($choice -eq '15') { Invoke-EdgeDebloat }
+        elseif ($choice -match '^(r|reboot)$') {
             # Restart-Computer -Force signs everyone out and closes their apps without asking.
             Write-Line '  REBOOT THIS COMPUTER' Green
             Write-Line '  This restarts Windows now. Anyone signed in is signed out and unsaved work is lost.' Yellow
@@ -2831,7 +2949,7 @@ public static class WuSrApi {
             Write-Line '  Not restarted.' DarkGray
             Write-Line
         }
-        else { Write-Line '  Please enter a number from 1 to 15, or q.' Yellow; Write-Line; continue }
+        else { Write-Line '  Please enter a number from 1 to 15, r or q.' Yellow; Write-Line; continue }
         Write-Line ('  ' + ('=' * ((Get-ConsoleWidth) - 4))) DarkGray
         Write-Line
     }

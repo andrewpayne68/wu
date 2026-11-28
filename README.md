@@ -8,7 +8,7 @@ It elevates itself if needed (UAC prompt, then continues in an admin Windows Ter
 
 ![The WINDOWS CLI MENU in Windows Terminal: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft, 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Add 'wu' Command, q Quit](menu.png)
 
-Plus **13 Enable SSH to this Computer**, **14 Enable RDP Connections to this Computer** and **15 Reboot this Computer** (added after the screenshot was taken).
+Plus **13 Enable SSH to this Computer**, **14 Enable RDP Connections to this Computer**, **15 Debloat Microsoft Edge** and **r Reboot** (added after the screenshot was taken).
 
 After each one finishes you're back at the menu.
 
@@ -132,9 +132,21 @@ Turns on Remote Desktop, the same switch as Settings > System > Remote Desktop. 
 
 It finishes with the `mstsc /v:` commands to use, by computer name and by IP address. Sign in with your Windows password, not your PIN; for a Microsoft account, use its email and password. Administrators can connect; anyone else needs adding to the "Remote Desktop Users" group. Windows Home can't accept Remote Desktop connections, so there it says so and suggests option 13 instead. It also warns if a Group Policy turns Remote Desktop off, or if the network is set to Public.
 
-## 15. Reboot this Computer
+## 15. Debloat Microsoft Edge
 
-Asks **Are you sure? (y/N)**, then restarts Windows straight away with `Restart-Computer -Force`. Anything except `y` cancels. `-Force` restarts even when someone else is signed in or an app won't close, so anyone signed in is signed out and unsaved work is lost.
+Makes Edge open to a plain new tab page with just the search box: no news feed, background image, quick links or Copilot. It also turns off:
+
+- **Microsoft extras:** the sidebar, the Copilot button, shopping coupons, Microsoft Rewards, Collections, Follow, Drop, the text-selection mini menu and the Edge bar desktop widget.
+- **Nagging and tracking:** promotions and recommendations, "make Edge your default browser" prompts, the first-run pages, feedback prompts and ads personalisation. Only required diagnostic data is sent.
+- **Running when closed:** Startup Boost and running in the background after you close Edge.
+
+It uses Edge's own policies (`HKLM\SOFTWARE\Policies\Microsoft\Edge`), which apply to every user on the PC, and Edge updates don't turn them back on. Edge then shows "Your browser is managed by your organization", which is normal whenever policies are set. `edge://policy` lists them.
+
+It asks first and saves an undo file to your Documents folder before changing anything (`wu-edge-undo-<date>.reg`; double-click it, then restart Edge). If Edge is open it offers to close it so the changes apply when you reopen it.
+
+## r. Reboot
+
+`r` sits next to `q` (Quit) below the numbered options. It asks **Are you sure? (y/N)**, then restarts Windows straight away with `Restart-Computer -Force`. Anything except `y` cancels. `-Force` restarts even when someone else is signed in or an app won't close, so anyone signed in is signed out and unsaved work is lost.
 
 ## Options
 
