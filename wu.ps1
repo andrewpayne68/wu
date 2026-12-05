@@ -1668,8 +1668,20 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
             Write-Line; return
         }
         # The real exe inside the Terminal package holds the icon; wt.exe is only an alias.
-        $pkg = Get-AppxPackage -Name Microsoft.WindowsTerminal -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
-        $icon = if ($pkg -and (Test-Path (Join-Path $pkg.InstallLocation 'WindowsTerminal.exe'))) { (Join-Path $pkg.InstallLocation 'WindowsTerminal.exe') + ',0' } else { "$wtPath,0" }
+        # Found through the AppModel registry, not Get-AppxPackage: in PowerShell 7 the Appx
+        # module can fail to load at all (0x80131539), which no -ErrorAction can catch.
+        $icon = "$wtPath,0"
+        try {
+            $repo = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
+            $best = Get-ChildItem -LiteralPath $repo -ErrorAction Stop |
+                Where-Object { $_.PSChildName -like 'Microsoft.WindowsTerminal_*__8wekyb3d8bbwe' } |
+                ForEach-Object {
+                    $root = $_.GetValue('PackageRootFolder')
+                    $ver = try { [version]($_.PSChildName.Split('_')[1]) } catch { [version]'0.0' }
+                    if ($root -and (Test-Path -LiteralPath (Join-Path $root 'WindowsTerminal.exe'))) { [pscustomobject]@{ Ver = $ver; Exe = (Join-Path $root 'WindowsTerminal.exe') } }
+                } | Sort-Object Ver -Descending | Select-Object -First 1
+            if ($best) { $icon = "$($best.Exe),0" }
+        } catch {}
 
         $places = @(
             @{ Name = 'Desktop';    Dir = [Environment]::GetFolderPath('Desktop') }
