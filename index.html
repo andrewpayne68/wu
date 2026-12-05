@@ -1843,6 +1843,10 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
             Write-Line ("  Couldn't copy to the clipboard: {0}" -f $_.Exception.Message) Yellow
         }
         Write-Line
+        # Hold the results on screen; the menu would otherwise scroll them away.
+        Write-Line '  Press any key to return to the menu...' DarkGray
+        try { $null = [Console]::ReadKey($true) } catch { $null = Read-Host }
+        Write-Line
     }
 
     # ================================================================ WINDOWS TWEAKS
