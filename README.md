@@ -35,7 +35,7 @@ Both run in their own Windows PowerShell 5.1 process in the same window, so they
 ## 2. Winget Update CLI
 
 1. Runs `winget upgrade` and lists every app with an upgrade: name, ID, installed version -> new version.
-   Pinned apps, and apps whose installer manages its own updates, are listed separately.
+   Pinned apps, and apps whose installer manages its own updates, are listed separately. Windows App Runtime is listed as left out: winget runs on it, so upgrading it through winget can hang, and Windows keeps it up to date anyway. You can still pick it by its number.
 2. You choose: `u` (or Enter) all upgrades, `a` everything including the separate list, `1,3,5-7` numbers, `l` list again, `q` quit.
 3. Upgrades each app one at a time, silently, with winget's own live download progress bar.
 4. Prints a summary with readable winget error codes (for example "the app is in use").

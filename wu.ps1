@@ -729,6 +729,12 @@ namespace WuCli {
         Write-Line
 
         $apps = @(ConvertFrom-WingetTables $scan.Lines)
+        # Windows App Runtime is left out: winget (App Installer) runs on it, so upgrading it
+        # from winget leaves its installer waiting forever (seen on Windows 10 LTSC), and winget
+        # often can't read its version ("< 1.8.12 -> 1.8.12"), so it's listed again every time.
+        # Windows and the Store keep it up to date. It can still be picked by its number.
+        foreach ($a in $apps) { if ($a.Id -like 'Microsoft.WindowsAppRuntime*') { $a.Group = 'Framework' } }
+        $apps = @(@($apps | Where-Object Group -ne 'Framework') + @($apps | Where-Object Group -eq 'Framework'))
         for ($n = 0; $n -lt $apps.Count; $n++) { $apps[$n] | Add-Member -NotePropertyName Index -NotePropertyValue ($n + 1) }
 
         if ($apps.Count -eq 0) {
@@ -744,12 +750,13 @@ namespace WuCli {
             $w = Get-ConsoleWidth
             $nameW = [Math]::Max(16, [Math]::Min(40, [int](($w - 40) * 0.5)))
             $idW   = [Math]::Max(14, [Math]::Min(32, $w - $nameW - 44))
-            foreach ($g in 'Upgrades', 'Explicit') {
+            foreach ($g in 'Upgrades', 'Explicit', 'Framework') {
                 $rows = @($apps | Where-Object Group -eq $g)
                 if (-not $rows) { continue }
                 Write-Line
                 if ($g -eq 'Upgrades') { Write-Line ("  APP UPGRADES ({0})" -f $rows.Count) Green }
-                else { Write-Line ("  NEED EXPLICIT UPGRADE ({0})  pinned, or the installer manages its own updates" -f $rows.Count) Yellow }
+                elseif ($g -eq 'Explicit') { Write-Line ("  NEED EXPLICIT UPGRADE ({0})  pinned, or the installer manages its own updates" -f $rows.Count) Yellow }
+                else { Write-Line ("  LEFT OUT ({0})  Windows keeps this up to date; upgrading it with winget can hang" -f $rows.Count) DarkGray }
                 Write-Line ('  ' + ('-' * ($w - 4))) DarkGray
                 foreach ($r in $rows) {
                     Write-Line ('  {0,3}  ' -f $r.Index) White -NoNewline
@@ -771,7 +778,7 @@ namespace WuCli {
             foreach ($tok in ($text -split '[,\s]+' | Where-Object { $_ })) {
                 switch -Regex ($tok.ToLower()) {
                     '^(u|up)$'      { $apps | Where-Object Group -eq 'Upgrades' | ForEach-Object { [void]$sel.Add($_.Index) }; continue }
-                    '^(a|all)$'     { $apps | ForEach-Object { [void]$sel.Add($_.Index) }; continue }
+                    '^(a|all)$'     { $apps | Where-Object Group -ne 'Framework' | ForEach-Object { [void]$sel.Add($_.Index) }; continue }
                     '^(\d+)-(\d+)$' { [int]$matches[1]..[int]$matches[2] | ForEach-Object { [void]$sel.Add($_) }; continue }
                     '^\d+$'         { [void]$sel.Add([int]$tok); continue }
                     default         { throw "Didn't understand '$tok'" }
@@ -802,7 +809,11 @@ namespace WuCli {
                 break
             }
         }
-        if ($chosen.Count -eq 0) { Write-Line '  Nothing to upgrade.' Yellow; return }
+        if ($chosen.Count -eq 0) {
+            if ($apps | Where-Object Group -eq 'Framework') { Write-Line '  Nothing to upgrade (Windows App Runtime is left out: Windows keeps it up to date).' Green }
+            else { Write-Line '  Nothing to upgrade.' Yellow }
+            Write-Line; return
+        }
 
         Write-Line
         Write-Line ("  Upgrading {0} app(s). winget shows the download progress for each one." -f $chosen.Count) White
