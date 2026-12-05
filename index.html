@@ -3140,7 +3140,7 @@ public static class WuSrApi {
         Write-Line
         $choice = ([string](Read-Host '  Selection [1]')).Trim()
         Write-Line
-        if ($choice -match '^(q|quit|exit)$') { return }
+        if ($choice -match '^(q|x|quit|exit)$') { return }   # x is a silent extra, not shown in the menu
         elseif ($choice -match '^1?$') { Invoke-WindowsUpdatePart }
         elseif ($choice -eq '2') { Invoke-WingetPart }
         elseif ($choice -eq '3') { Invoke-StorePart }
