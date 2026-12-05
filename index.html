@@ -2736,8 +2736,22 @@ public static class WuSrApi {
         # --- Microsoft Store apps (each version installs into its own folder)
         Write-Line
         Write-Heading ("STORE APPS INSTALLED OR UPDATED (last {0} days)" -f $days)
+        # Get-AppxPackage can't load in PowerShell 7 on some PCs (Windows 10 LTSC: 0x80131539),
+        # so from PowerShell 7 the list comes from a quick Windows PowerShell 5.1 call instead.
+        function Get-AppxList {
+            if ($PSVersionTable.PSEdition -eq 'Desktop') { return @(Get-AppxPackage -ErrorAction Stop) }
+            $cmd = 'Get-AppxPackage | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Version = "$($_.Version)"; InstallLocation = $_.InstallLocation; IsFramework = [bool]$_.IsFramework; SignatureKind = "$($_.SignatureKind)" } } | ConvertTo-Json -Compress'
+            $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $saved = $env:PSModulePath
+            try {
+                $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'User'), [Environment]::GetEnvironmentVariable('PSModulePath', 'Machine')) | Where-Object { $_ }) -join ';'
+                $json = & $ps51 -NoProfile -NonInteractive -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))) 2>$null
+            } finally { $env:PSModulePath = $saved }
+            if (-not $json) { throw 'Windows PowerShell returned no app list' }
+            @(($json -join '') | ConvertFrom-Json)
+        }
         try {
-            $store = @(Get-AppxPackage -ErrorAction Stop | Where-Object {
+            $store = @(Get-AppxList | Where-Object {
                 -not $_.IsFramework -and "$($_.SignatureKind)" -eq 'Store' -and $_.InstallLocation
             } | ForEach-Object {
                 $d = $null; try { $d = (Get-Item -LiteralPath $_.InstallLocation -ErrorAction Stop).CreationTime } catch {}
