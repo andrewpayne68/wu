@@ -1748,22 +1748,30 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
             elseif ($b -ge 17763) { "Windows Server 2019 $edition" } else { "Windows Server (Unknown Version) $edition" }
         } elseif ($b -ge 22000) { "Windows 11 $edition" } else { "Windows 10 $edition" }
 
-        # IPv4: the address on the network with a gateway, else any real one (fast .NET lookup).
+        # IPv4 (fast .NET lookup), ranked so the LAN address wins: a gateway counts most, then a
+        # private range (10.x, 172.16-31.x, 192.168.x). VPN adapters and Tailscale-style
+        # addresses (100.64-100.127.x) come last, so they only show when there's nothing else.
         $ip = $na
         try {
-            $withGw = @(); $others = @()
+            $cands = @()
             foreach ($nic in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
                 if ($nic.OperationalStatus -ne 'Up' -or $nic.NetworkInterfaceType -eq 'Loopback') { continue }
                 $props = $nic.GetIPProperties()
                 $gw = @($props.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and "$($_.Address)" -ne '0.0.0.0' }).Count
+                $vpn = "$($nic.Name) $($nic.Description)" -match 'Tailscale|ZeroTier|WireGuard|OpenVPN|TAP-Windows|Wintun|VPN'
                 foreach ($u in $props.UnicastAddresses) {
                     $a = "$($u.Address)"
                     if ($u.Address.AddressFamily -ne 'InterNetwork' -or $a -match '^(127\.|169\.254\.)') { continue }
-                    if ($gw) { $withGw += $a } else { $others += $a }
+                    $score = 0
+                    if ($gw) { $score += 2 }
+                    if ($a -match '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)') { $score += 1 }
+                    if ($a -match '^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.') { $score -= 4 }
+                    if ($vpn) { $score -= 4 }
+                    $cands += [pscustomobject]@{ Ip = $a; Score = $score; Order = $cands.Count }
                 }
             }
-            $first = @($withGw + $others) | Select-Object -First 1
-            if ($first) { $ip = $first }
+            $best = $cands | Sort-Object @{ Expression = 'Score'; Descending = $true }, Order | Select-Object -First 1
+            if ($best) { $ip = $best.Ip }
         } catch {}
 
         $osInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
@@ -1788,7 +1796,11 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction SilentlyContinue
         $cSize = if ($disk) { [math]::Round($disk.Size / 1GB, 2) } else { $na }
         $cFree = if ($disk) { [math]::Round($disk.FreeSpace / 1GB, 2) } else { $na }
-        $vc = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1
+        # A Remote Desktop session adds "Microsoft Remote Display Adapter", which can come first.
+        # Real graphics win; Windows' stand-in adapters only show when there's nothing else.
+        $vcs = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
+        $stand = 'Remote Display Adapter|Basic Display Adapter|Basic Render Driver|Indirect Display'
+        $vc = @(@($vcs | Where-Object { "$($_.Name)" -notmatch $stand }) + $vcs) | Select-Object -First 1
         $gpu = if ($vc) { "$($vc.Name)".Trim() } else { $na }
 
         # VRAM from the display adapter's driver key (WMI caps it at 4 GB). Under 1 GB means
