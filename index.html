@@ -2935,6 +2935,23 @@ public static class WuSrApi {
         elseif ($choice -eq '13') { Enable-SshServer }
         elseif ($choice -eq '14') { Enable-RdpServer }
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
+        elseif ($choice -eq 'y') {
+            # Hidden: update everything with no questions. -Install All makes each part pick
+            # everything and skip its prompts (including Windows Update's restart question).
+            Write-Line '  UPDATE EVERYTHING: Windows Update, Store and winget, no questions asked' Green
+            Write-Line
+            $Install = @('All')
+            try {
+                foreach ($part in 'Invoke-WindowsUpdatePart', 'Invoke-StorePart', 'Invoke-WingetPart') {
+                    try { & $part }
+                    catch [System.Management.Automation.PipelineStoppedException] { throw }
+                    catch { Write-Line ("  {0} stopped: {1}" -f $part, $_.Exception.Message) Red; Write-Line }
+                }
+            } finally { $Install = $null }
+            Write-Line '  UPDATE EVERYTHING finished.' Green
+            try { if ((New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired) { Write-Line '  Windows needs a restart to finish its updates: press r.' Yellow } } catch {}
+            Write-Line
+        }
         elseif ($choice -match '^(r|reboot)$') {
             # Restart-Computer -Force signs everyone out and closes their apps without asking.
             Write-Line '  REBOOT THIS COMPUTER' Green
