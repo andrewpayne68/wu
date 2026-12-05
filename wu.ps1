@@ -10,6 +10,7 @@
         9) Install PDFcraft   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
         12) Add 'wu' Command (then just type wu)   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
+        16) Terminal (Admin) Shortcut
         r) Reboot   q) Quit
 
     With options (skip the menu):
@@ -1653,6 +1654,55 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         Write-Line
     }
 
+    # ================================================================ 16. ADMIN TERMINAL SHORTCUT
+    # Puts a "Terminal (Admin)" shortcut on your desktop and in your Start menu. It runs
+    # wt.exe with the shortcut's "Run as administrator" box ticked (a flag in the .lnk file),
+    # so each launch asks UAC once and opens Terminal elevated.
+    function Install-AdminTerminalShortcut {
+        Write-Heading 'TERMINAL (ADMIN) SHORTCUT'
+        $wt = Get-Command wt.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+        $wtPath = if ($wt) { $wt.Source } else { Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe' }
+        if (-not (Test-Path -LiteralPath $wtPath)) {
+            Write-Line '  Windows Terminal is not installed, so there is nothing to make a shortcut to.' Red
+            Write-Line '  Install it from the Microsoft Store (option 10 installs the Store on LTSC and Server).' DarkGray
+            Write-Line; return
+        }
+        # The real exe inside the Terminal package holds the icon; wt.exe is only an alias.
+        $pkg = Get-AppxPackage -Name Microsoft.WindowsTerminal -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1
+        $icon = if ($pkg -and (Test-Path (Join-Path $pkg.InstallLocation 'WindowsTerminal.exe'))) { (Join-Path $pkg.InstallLocation 'WindowsTerminal.exe') + ',0' } else { "$wtPath,0" }
+
+        $places = @(
+            @{ Name = 'Desktop';    Dir = [Environment]::GetFolderPath('Desktop') }
+            @{ Name = 'Start menu'; Dir = [Environment]::GetFolderPath('Programs') }
+        )
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($p in $places) {
+            try {
+                if (-not $p.Dir) { throw 'folder not found' }
+                $lnk = Join-Path $p.Dir 'Terminal (Admin).lnk'
+                $sc = $shell.CreateShortcut($lnk)
+                $sc.TargetPath = $wtPath
+                $sc.WorkingDirectory = $env:USERPROFILE
+                $sc.IconLocation = $icon
+                $sc.Description = 'Windows Terminal as administrator'
+                $sc.Save()
+                # Byte 0x15 holds the link flags; 0x20 there is "Run as administrator".
+                $bytes = [IO.File]::ReadAllBytes($lnk)
+                $bytes[0x15] = $bytes[0x15] -bor 0x20
+                [IO.File]::WriteAllBytes($lnk, $bytes)
+                Write-Line ("  OK      {0,-11} {1}" -f $p.Name, $lnk) Green
+            } catch {
+                Write-Line ("  FAILED  {0,-11} {1}" -f $p.Name, $_.Exception.Message) Red
+            }
+        }
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
+        Write-Line
+        Write-Line '  Double-click "Terminal (Admin)" and say Yes to the UAC prompt to open Terminal as administrator.' White
+        Write-Line '  To pin it: search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar.' DarkGray
+        Write-Line '  Running it again just replaces the shortcuts.' DarkGray
+        Write-Line
+    }
+
     # ================================================================ WINDOWS TWEAKS
     # Andy's recommended customisations (from win10-viseffects2.reg), applied to the current user.
     # Left out of the original .reg: values that are Windows' own state rather than settings
@@ -2899,6 +2949,7 @@ public static class WuSrApi {
         'Enable SSH to this Computer'
         'Enable RDP Connections to this Computer'
         'Debloat Microsoft Edge'
+        'Terminal (Admin) Shortcut'
     )
     while ($true) {
         $w = Get-ConsoleWidth
@@ -2935,6 +2986,7 @@ public static class WuSrApi {
         elseif ($choice -eq '13') { Enable-SshServer }
         elseif ($choice -eq '14') { Enable-RdpServer }
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
+        elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
@@ -2966,7 +3018,7 @@ public static class WuSrApi {
             Write-Line '  Not restarted.' DarkGray
             Write-Line
         }
-        else { Write-Line '  Please enter a number from 1 to 15, r or q.' Yellow; Write-Line; continue }
+        else { Write-Line '  Please enter a number from 1 to 16, r or q.' Yellow; Write-Line; continue }
         Write-Line ('  ' + ('=' * ((Get-ConsoleWidth) - 4))) DarkGray
         Write-Line
     }
