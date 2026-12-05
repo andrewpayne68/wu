@@ -1022,7 +1022,9 @@ function Resolve-StoreSelection([string]$text) {
 
 $chosen = @()
 if ($All) {
-    $chosen = @($apps)
+    # Same route as typing "a": @($apps) on this List[object] fails in Windows PowerShell 5.1
+    # with "Argument types do not match" (seen on Windows 10 LTSC through the hidden y key).
+    $chosen = @(Resolve-StoreSelection 'a')
 } else {
     while ($true) {
         Write-Line '  Choose apps:  ' White -NoNewline
