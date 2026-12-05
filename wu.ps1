@@ -10,7 +10,7 @@
         9) Install PDFcraft   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
         12) Add 'wu' Command (then just type wu)   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
-        16) Terminal (Admin) Shortcut
+        16) Terminal (Admin) Shortcut   17) System Information
         r) Reboot   q) Quit
 
     With options (skip the menu):
@@ -1728,6 +1728,123 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         Write-Line
     }
 
+    # ================================================================ 17. SYSTEM INFORMATION
+    # Andy's system information batch file, done natively: the same fields, labels, date
+    # formats and edition naming, then copied to the clipboard. All in this process rather
+    # than one powershell.exe per value, so it's quick.
+    function Show-SystemInfo {
+        Write-Heading 'SYSTEM INFORMATION'
+        Write-Status '  Please wait.....'
+        $na = 'Unknown'
+        $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+        $build = "$($cv.CurrentBuild)"
+        $displayVersion = if ($cv.DisplayVersion) { $cv.DisplayVersion } else { $cv.ReleaseId }
+        $edition = "$($cv.EditionID)" -replace 'Server', ''
+        if ($edition -eq 'IoTEnterpriseS') { $edition = 'LTSC IoTEnterpriseS' }
+        elseif ($edition -eq 'ProfessionalWorkstation') { $edition = 'Pro Workstation' }
+        $b = 0; [void][int]::TryParse($build, [ref]$b)
+        $os = if ("$($cv.InstallationType)" -match 'Server') {
+            if ($b -ge 26100) { "Windows Server 2025 $edition" } elseif ($b -ge 20348) { "Windows Server 2022 $edition" }
+            elseif ($b -ge 17763) { "Windows Server 2019 $edition" } else { "Windows Server (Unknown Version) $edition" }
+        } elseif ($b -ge 22000) { "Windows 11 $edition" } else { "Windows 10 $edition" }
+
+        # IPv4: the address on the network with a gateway, else any real one (fast .NET lookup).
+        $ip = $na
+        try {
+            $withGw = @(); $others = @()
+            foreach ($nic in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+                if ($nic.OperationalStatus -ne 'Up' -or $nic.NetworkInterfaceType -eq 'Loopback') { continue }
+                $props = $nic.GetIPProperties()
+                $gw = @($props.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetwork' -and "$($_.Address)" -ne '0.0.0.0' }).Count
+                foreach ($u in $props.UnicastAddresses) {
+                    $a = "$($u.Address)"
+                    if ($u.Address.AddressFamily -ne 'InterNetwork' -or $a -match '^(127\.|169\.254\.)') { continue }
+                    if ($gw) { $withGw += $a } else { $others += $a }
+                }
+            }
+            $first = @($withGw + $others) | Select-Object -First 1
+            if ($first) { $ip = $first }
+        } catch {}
+
+        $osInfo = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+        $installDate = if ($osInfo) { $osInfo.InstallDate.ToString('dd/MM/yyyy') } else { $na }
+        $lastBoot = if ($osInfo) { $osInfo.LastBootUpTime.ToString('dd/MM/yyyy HH:mm:ss') } else { $na }
+        $uptime = $na
+        if ($osInfo) {
+            $s = [math]::Floor((New-TimeSpan $osInfo.LastBootUpTime).TotalSeconds)
+            $uptime = '{0}d {1}h {2}m {3}s' -f [math]::Floor($s / 86400), [math]::Floor(($s % 86400) / 3600), [math]::Floor(($s % 3600) / 60), ($s % 60)
+        }
+        $lastUpdate = $na
+        try {
+            $hf = Get-HotFix -ErrorAction Stop | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+            if ($hf) { $lastUpdate = $hf.InstalledOn.ToString('dd/MM/yyyy') }
+        } catch {}
+
+        $cpus = @(Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue)
+        $cpu = if ($cpus) { "$($cpus[0].Name)".Trim() } else { $na }
+        $cpuCores = if ($cpus) { ($cpus | Measure-Object -Property NumberOfCores -Sum).Sum } else { $na }
+        $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+        $ram = if ($cs) { [math]::Round($cs.TotalPhysicalMemory / 1GB) } else { $na }
+        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='C:'" -ErrorAction SilentlyContinue
+        $cSize = if ($disk) { [math]::Round($disk.Size / 1GB, 2) } else { $na }
+        $cFree = if ($disk) { [math]::Round($disk.FreeSpace / 1GB, 2) } else { $na }
+        $vc = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object -First 1
+        $gpu = if ($vc) { "$($vc.Name)".Trim() } else { $na }
+
+        # VRAM from the display adapter's driver key (WMI caps it at 4 GB). Under 1 GB means
+        # virtual or integrated graphics, so it's shown as Shared Memory.
+        $gpuMem = $na
+        try {
+            $keys = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue |
+                      Where-Object { $null -ne $_.GetValue('DriverDesc') })
+            $key = @($keys | Where-Object { $_.GetValue('DriverDesc') -eq $gpu }) + $keys | Select-Object -First 1
+            if ($key) {
+                $mem = $key.GetValue('HardwareInformation.qwMemorySize')
+                if (-not $mem) { $mem = $key.GetValue('HardwareInformation.MemorySize') }
+                if ($mem -is [byte[]]) { $mem = if ($mem.Length -ge 8) { [BitConverter]::ToUInt64($mem, 0) } elseif ($mem.Length -ge 4) { [BitConverter]::ToUInt32($mem, 0) } else { $null } }
+                if ($mem) {
+                    $gb = [math]::Round([double]$mem / 1GB, 2)
+                    $gpuMem = if ($gb -lt 1) { 'Shared Memory' } else { "$gb GB" }
+                }
+            }
+        } catch {}
+
+        Write-Status ''
+        Write-Host "`r" -NoNewline
+        $rows = [ordered]@{
+            'Hostname'     = $env:COMPUTERNAME
+            'IP Address'   = $ip
+            'Edition'      = $os
+            'Version'      = $displayVersion
+            'Build'        = $build
+            'Locale'       = [Globalization.CultureInfo]::CurrentCulture.Name
+            'Installed'    = $installDate
+            'Last Boot'    = $lastBoot
+            'Uptime'       = $uptime
+            'Last WU'      = $lastUpdate
+            'CPU'          = $cpu
+            'CPU Cores'    = $cpuCores
+            'RAM'          = "$ram GB"
+            'GPU'          = $gpu
+            'GPU Memory'   = $gpuMem
+            'C Drive Size' = "$cSize GB"
+            'C Drive Free' = "$cFree GB"
+        }
+        $lines = foreach ($k in $rows.Keys) { '{0,-16}{1}' -f "$k`:", $rows[$k] }
+        foreach ($k in $rows.Keys) {
+            Write-Line ('  {0,-16}' -f "$k`:") White -NoNewline
+            Write-Line "$($rows[$k])" Gray
+        }
+        Write-Line
+        try {
+            Set-Clipboard -Value ($lines -join "`r`n") -ErrorAction Stop
+            Write-Line '  Results copied to clipboard.' Green
+        } catch {
+            Write-Line ("  Couldn't copy to the clipboard: {0}" -f $_.Exception.Message) Yellow
+        }
+        Write-Line
+    }
+
     # ================================================================ WINDOWS TWEAKS
     # Andy's recommended customisations (from win10-viseffects2.reg), applied to the current user.
     # Left out of the original .reg: values that are Windows' own state rather than settings
@@ -2989,6 +3106,7 @@ public static class WuSrApi {
         'Enable RDP Connections to this Computer'
         'Debloat Microsoft Edge'
         'Terminal (Admin) Shortcut'
+        'System Information'
     )
     while ($true) {
         $w = Get-ConsoleWidth
@@ -3026,6 +3144,7 @@ public static class WuSrApi {
         elseif ($choice -eq '14') { Enable-RdpServer }
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
         elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
+        elseif ($choice -eq '17') { Show-SystemInfo }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
@@ -3057,7 +3176,7 @@ public static class WuSrApi {
             Write-Line '  Not restarted.' DarkGray
             Write-Line
         }
-        else { Write-Line '  Please enter a number from 1 to 16, r or q.' Yellow; Write-Line; continue }
+        else { Write-Line '  Please enter a number from 1 to 17, r or q.' Yellow; Write-Line; continue }
         Write-Line ('  ' + ('=' * ((Get-ConsoleWidth) - 4))) DarkGray
         Write-Line
     }

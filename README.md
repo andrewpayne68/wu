@@ -8,7 +8,7 @@ It elevates itself if needed (UAC prompt, then continues in an admin Windows Ter
 
 ![The WINDOWS CLI MENU in Windows Terminal: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft, 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Add 'wu' Command, q Quit](menu.png)
 
-Plus **13 Enable SSH to this Computer**, **14 Enable RDP Connections to this Computer**, **15 Debloat Microsoft Edge**, **16 Terminal (Admin) Shortcut** and **r Reboot** (added after the screenshot was taken).
+Plus **13 Enable SSH to this Computer**, **14 Enable RDP Connections to this Computer**, **15 Debloat Microsoft Edge**, **16 Terminal (Admin) Shortcut**, **17 System Information** and **r Reboot** (added after the screenshot was taken).
 
 After each one finishes you're back at the menu.
 
@@ -147,6 +147,32 @@ It asks first and saves an undo file to your Documents folder before changing an
 ## 16. Terminal (Admin) Shortcut
 
 Puts a **Terminal (Admin)** shortcut on your desktop and in your Start menu. It opens Windows Terminal as administrator: double-click it and say Yes to the UAC prompt. It has Terminal's own icon. To pin it to the taskbar, search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar. Running option 16 again just replaces the shortcuts.
+
+## 17. System Information
+
+A one-screen summary of the PC, which is also copied to the clipboard so you can paste it into a ticket or a message:
+
+```
+Hostname:       PC-NAME
+IP Address:     192.168.2.52
+Edition:        Windows 11 Professional
+Version:        25H2
+Build:          26200
+Locale:         en-GB
+Installed:      21/11/2026
+Last Boot:      05/12/2026 08:14:02
+Uptime:         0d 10h 3m 12s
+Last WU:        03/12/2026
+CPU:            ...
+CPU Cores:      8
+RAM:            32 GB
+GPU:            ...
+GPU Memory:     8 GB
+C Drive Size:   952.89 GB
+C Drive Free:   412.33 GB
+```
+
+The edition name includes the Server year (2019, 2022 or 2025), and LTSC IoT is labelled as LTSC. GPU Memory comes from the graphics driver, because Windows' usual figure tops out at 4 GB. Integrated or virtual graphics show as "Shared Memory".
 
 ## r. Reboot
 
