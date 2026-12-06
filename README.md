@@ -79,7 +79,7 @@ Read-only, no changes:
 
 ## 9. Install PDFcraft
 
-Installs the latest PDFcraft from its [GitHub releases](https://github.com/storytold/pdfcraft/releases/latest), because winget only offers an old version. It shows the installed and latest versions, then downloads the MSI for your PC (x64 or ARM64) with a progress bar, checks it against the release's `SHA256SUMS.txt`, and installs it with Windows Installer's own progress bar (`msiexec /passive`). It upgrades an older copy, including one installed by winget, and says so if you're already up to date.
+Installs the latest PDFcraft from its [GitHub releases](https://github.com/storytold/pdfcraft/releases/latest), because winget only offers an old version. It shows the installed and latest versions, then downloads the MSI for your PC (x64 or ARM64) with a progress bar, checks it against the release's `SHA256SUMS.txt`, and installs it with Windows Installer's own progress bar (`msiexec /passive`). It upgrades an older copy, including one installed by winget, and says so if you're already up to date. A copy installed only for your account is updated in place; anything else (a copy installed for everyone, as 0.22 and earlier were, or a new install) is installed for everyone on the PC (`ALLUSERS=1`). If the install fails, it shows the installer's reason and keeps its log in `%TEMP%\wu-pdfcraft-install.log`. It also turns off PDFcraft's update check at start (`update_check_at_start = false` in `%APPDATA%\PdfCraft\config.toml`, the same as the setting in Preferences), so the app doesn't ask about updates when it opens. Help ▸ Check for updates still works.
 
 ## 10. Install Store and Winget (LTSC/Server)
 

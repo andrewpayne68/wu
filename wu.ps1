@@ -2932,6 +2932,54 @@ public static class WuSrApi {
         $v = @($found | ForEach-Object { try { [version]("$($_.DisplayVersion)" -replace '[^\d\.].*$', '') } catch { } } | Sort-Object -Descending)
         if ($v.Count) { $v[0] } else { $null }
     }
+    # Turn off PDFcraft's update check at start: update_check_at_start = false in the [layout]
+    # table of %APPDATA%\PdfCraft\config.toml (the same as Preferences > "Check for updates when
+    # PdfCraft starts"). Help > Check for updates still works. Only that one line is changed or
+    # added; the rest of the file is left as it is. Per user: it applies to the account running wu.
+    function Disable-PdfCraftUpdateCheck {
+        $dir  = Join-Path $env:APPDATA 'PdfCraft'
+        $file = Join-Path $dir 'config.toml'
+        $setting = 'update_check_at_start = false'
+        try {
+            if (-not (Test-Path -LiteralPath $file)) {
+                # An older (0.22) profile is only imported when config.toml is missing, so don't create one in its way.
+                if (Test-Path -LiteralPath (Join-Path $dir 'data\app.ron')) {
+                    Write-Line '  Update check: left on - open PDFcraft once to bring over your old settings, then run 9 again.' Yellow
+                    return
+                }
+                $null = New-Item -ItemType Directory -Path $dir -Force
+                [IO.File]::WriteAllText($file, "[layout]`r`n$setting`r`n", (New-Object Text.UTF8Encoding $false))
+            } else {
+                $text = [IO.File]::ReadAllText($file)
+                $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
+                $lines = [Collections.Generic.List[string]]::new()
+                foreach ($l in ($text -split "`r?`n")) { $lines.Add($l) }
+                if ($lines.Count -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+                $head = -1
+                for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*\[\s*layout\s*\]\s*(#.*)?$') { $head = $i; break } }
+                if ($head -lt 0) {
+                    if ($lines.Count -and $lines[$lines.Count - 1].Trim() -ne '') { $lines.Add('') }
+                    $lines.Add('[layout]'); $lines.Add($setting)
+                } else {
+                    $end = $lines.Count
+                    for ($i = $head + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*\[') { $end = $i; break } }
+                    $at = -1
+                    for ($i = $head + 1; $i -lt $end; $i++) { if ($lines[$i] -match '^\s*update_check_at_start\s*=') { $at = $i; break } }
+                    if ($at -ge 0) {
+                        if ($lines[$at] -match '^\s*update_check_at_start\s*=\s*false\s*(#.*)?$') { Write-Line '  Update check at start: already off' DarkGray; return }
+                        $lines[$at] = $setting
+                    } else { $lines.Insert($head + 1, $setting) }
+                }
+                [IO.File]::WriteAllText($file, ($lines -join $nl) + $nl, (New-Object Text.UTF8Encoding $false))
+            }
+            Write-Line '  Update check at start: turned off  (Help > Check for updates still works)' DarkGray
+            if (Get-Process -Name pdfcraft -ErrorAction SilentlyContinue) {
+                Write-Line '  PDFcraft is open - close it before it saves its settings, or the check may come back on.' Yellow
+            }
+        } catch {
+            Write-Line ("  Couldn't turn off the update check: {0}" -f $_.Exception.Message) Yellow
+        }
+    }
     function Install-PdfCraft {
         Write-Heading 'INSTALL PDFCRAFT'
         $have = Get-PdfCraftVersion
@@ -2947,7 +2995,7 @@ public static class WuSrApi {
         Write-Line ('  {0,-11}' -f 'Latest') White -NoNewline
         Write-Line ("{0}  (GitHub, {1:d MMM yyyy})" -f $latestText, [datetime]$rel.published_at) Gray
         Write-Line
-        if ($have -and $latest -and $have -ge $latest) { Write-Line '  PDFcraft is already up to date.' Green; Write-Line; return }
+        if ($have -and $latest -and $have -ge $latest) { Write-Line '  PDFcraft is already up to date.' Green; Disable-PdfCraftUpdateCheck; Write-Line; return }
 
         $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
         $arch = if ($cpu -eq 'ARM64') { 'arm64' } else { 'x64' }
@@ -2999,7 +3047,19 @@ public static class WuSrApi {
             Write-Line
             Write-Line ("  Installing PDFcraft {0}{1}..." -f $latestText, $(if ($have) { " (upgrading from $have)" } else { '' })) White
             $sw.Restart()
-            $p = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList @('/i', "`"$msi`"", '/passive', '/norestart') -PassThru
+            # Since 0.23 the MSI installs "Only for me" unless told otherwise, and it refuses (1603) to
+            # update a copy installed for everyone (as 0.22 and earlier were) without ALLUSERS=1. So:
+            # a copy installed for this account stays per-user; anything else (an everyone copy, or a
+            # new install, since wu runs as admin) is installed for everyone, in Program Files.
+            $userCopy = (Test-Path 'HKCU:\Software\PdfCraft') -or
+                        (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths\pdfcraft.exe') -or
+                        @(Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+                          Where-Object { "$($_.DisplayName)" -match '^pdfcraft\b' }).Count -gt 0
+            $msiLog = Join-Path $env:TEMP 'wu-pdfcraft-install.log'
+            $msiArgs = @('/i', "`"$msi`"", '/passive', '/norestart', '/l*v', "`"$msiLog`"")
+            if (-not $userCopy) { $msiArgs += 'ALLUSERS=1' }
+            Write-Line ("        for {0}" -f $(if ($userCopy) { 'this account only (as before)' } else { 'everyone on this PC' })) DarkGray
+            $p = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList $msiArgs -PassThru
             $null = $p.Handle
             $p.WaitForExit()
             $code = [int]$p.ExitCode
@@ -3011,6 +3071,16 @@ public static class WuSrApi {
                 1618    { Write-Line '  Another installation is running. Wait for it to finish, then try again.' Yellow }
                 default { Write-Line ("  Install FAILED: {0} (code {1})" -f (New-Object ComponentModel.Win32Exception $code).Message.TrimEnd('.'), $code) Red }
             }
+            if ($code -in 0, 3010, 1602) {
+                Remove-Item -LiteralPath $msiLog -Force -ErrorAction SilentlyContinue
+            } else {
+                # Show the installer's own reason (e.g. a launch condition) if the log has one.
+                $why = Select-String -LiteralPath $msiLog -Pattern 'This app is already installed for [^.]*\.|Error \d{4}\.[^\r\n]*' -Encoding Unicode -ErrorAction SilentlyContinue |
+                       Select-Object -First 1 | ForEach-Object { $_.Matches[0].Value.Trim() }
+                if ($why) { Write-Line ("  Reason: {0}" -f $why) Yellow }
+                Write-Line ("  Installer log: {0}" -f $msiLog) DarkGray
+            }
+            if ($code -in 0, 3010) { Disable-PdfCraftUpdateCheck }
         } catch {
             Write-Status ''
             Write-Host "`r" -NoNewline
