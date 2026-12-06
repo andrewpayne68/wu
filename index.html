@@ -7,7 +7,7 @@
         1) Windows Update CLI   2) Winget Update CLI   3) Store Update CLI
         4) OhMyPosh Terminal Setup and Theme   5) Chris Titus Windows Utility
         6) Repair Windows   7) Clean Up Disk Space   8) Update History
-        9) Install PDFcraft   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
+        9) Install PDFcraft (all users / update check off)   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
         12) Add 'wu' Command (then just type wu)   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) System Information
@@ -3184,7 +3184,7 @@ public static class WuSrApi {
         'Repair Windows'
         'Clean Up Disk Space'
         'Update History'
-        'Install PDFcraft'
+        'Install PDFcraft (all users / update check off)'
         'Install Store and Winget (LTSC/Server)'
         'Apply Windows Tweaks'
         "Add 'wu' Command"
