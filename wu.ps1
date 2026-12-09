@@ -1496,17 +1496,16 @@ if ($needStore) {
         while (-not ($ver = Get-StoreVersion) -and $sw.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 500 }
         if (-not $ver) { Write-Line ("        winget didn't install it (exit code 0x{0:X8})" -f [uint32]([int64]$wgCode -band 0xFFFFFFFFL)) Yellow }
     }
-    # 0x803FB104: the Store says the package isn't compatible with this Windows (e.g. Server 2022).
-    # wsreset would fetch the same package, so don't wait minutes for it to fail too.
-    $notCompatible = (-not $ver) -and ($null -ne $wgCode) -and (([int64]$wgCode -band 0xFFFFFFFFL) -eq 0x803FB104L)
-    if ($notCompatible) {
-        Write-Line "        The Store isn't offered for this version of Windows, so wsreset was skipped." Yellow
+    # 0x803FB104: the msstore catalogue won't offer its Store build to this Windows (seen on
+    # Server 2022). wsreset -i can still install the Store there, so carry on to step 2.
+    if (-not $ver -and $null -ne $wgCode -and (([int64]$wgCode -band 0xFFFFFFFFL) -eq 0x803FB104L)) {
+        Write-Line "        winget's Store catalogue doesn't offer it for this Windows - trying Windows' own installer instead" DarkGray
     }
 
     # 2. Windows' own "wsreset -i": hands the job to a background service, which gives no progress
     #    or error, so all we can do is watch for the Store to appear. Kept short: on Server it
     #    often accepts the request and never installs anything.
-    if (-not $ver -and -not $notCompatible) {
+    if (-not $ver) {
         $wsreset = Join-Path $env:SystemRoot 'System32\WSReset.exe'
         $limit = if ($isServer) { 3 } else { 5 }
         if (-not (Test-Path $wsreset)) {
