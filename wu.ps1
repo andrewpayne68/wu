@@ -1530,16 +1530,23 @@ if ($needStore) {
         Write-Line ("  Microsoft Store {0} installed ({1})" -f $ver, (Format-Elapsed $swAll.Elapsed)) Green
         $results += [pscustomobject]@{ Ok = $true; Text = "Microsoft Store $ver is installed" }
     } else {
-        Write-Line "  The Store wasn't installed." Red
-        $why = if ($isServer) { "Windows Server doesn't officially support the Store. winget works without it" } else { 'Install the latest Windows updates (option 1), restart, and run this again' }
-        $results += [pscustomobject]@{ Ok = $false; Text = "Microsoft Store wasn't installed. $why" }
+        if ($isServer) {
+            # Not a failure on Server: the Store app isn't offered there, and winget (msstore source
+            # included) and option 3's Store app updates work without it.
+            Write-Line "  The Store app wasn't installed - that's normal on Windows Server." Yellow
+            $results += [pscustomobject]@{ Ok = $true; Note = $true; Text = "Microsoft Store app not installed - optional on Windows Server: winget and option 3 (Store app updates) work without it" }
+        } else {
+            Write-Line "  The Store wasn't installed." Red
+            $results += [pscustomobject]@{ Ok = $false; Text = "Microsoft Store wasn't installed. Install the latest Windows updates (option 1), restart, and run this again" }
+        }
     }
     Write-Line
 }
 
 Write-Line '  SUMMARY' Cyan
 foreach ($r in $results) {
-    if ($r.Ok) { Write-Line ("  OK      {0}" -f $r.Text) Green } else { Write-Line ("  FAILED  {0}" -f $r.Text) Red }
+    if ($r.Note) { Write-Line ("  NOTE    {0}" -f $r.Text) Yellow }
+    elseif ($r.Ok) { Write-Line ("  OK      {0}" -f $r.Text) Green } else { Write-Line ("  FAILED  {0}" -f $r.Text) Red }
 }
 Write-Line
 if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
