@@ -1494,13 +1494,19 @@ if ($needStore) {
         # The package can take a few seconds to register after winget finishes.
         $sw = [Diagnostics.Stopwatch]::StartNew()
         while (-not ($ver = Get-StoreVersion) -and $sw.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 500 }
-        if (-not $ver) { Write-Line ("        winget didn't install it (exit code 0x{0:X8})" -f [uint32]([int64]$wgCode -band 0xFFFFFFFF)) Yellow }
+        if (-not $ver) { Write-Line ("        winget didn't install it (exit code 0x{0:X8})" -f [uint32]([int64]$wgCode -band 0xFFFFFFFFL)) Yellow }
+    }
+    # 0x803FB104: the Store says the package isn't compatible with this Windows (e.g. Server 2022).
+    # wsreset would fetch the same package, so don't wait minutes for it to fail too.
+    $notCompatible = (-not $ver) -and ($null -ne $wgCode) -and (([int64]$wgCode -band 0xFFFFFFFFL) -eq 0x803FB104L)
+    if ($notCompatible) {
+        Write-Line "        The Store isn't offered for this version of Windows, so wsreset was skipped." Yellow
     }
 
     # 2. Windows' own "wsreset -i": hands the job to a background service, which gives no progress
     #    or error, so all we can do is watch for the Store to appear. Kept short: on Server it
     #    often accepts the request and never installs anything.
-    if (-not $ver) {
+    if (-not $ver -and -not $notCompatible) {
         $wsreset = Join-Path $env:SystemRoot 'System32\WSReset.exe'
         $limit = if ($isServer) { 3 } else { 5 }
         if (-not (Test-Path $wsreset)) {
@@ -1623,7 +1629,7 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         foreach ($p in $policies) {
             $old = if ($item) { $item.GetValue($p[0], $null) } else { $null }
             if ($null -eq $old) { $lines.Add(('"{0}"=-' -f $p[0])) }
-            elseif ($item.GetValueKind($p[0]) -eq 'DWord') { $lines.Add(('"{0}"=dword:{1:x8}' -f $p[0], [uint32]([int64]$old -band 0xFFFFFFFF))) }
+            elseif ($item.GetValueKind($p[0]) -eq 'DWord') { $lines.Add(('"{0}"=dword:{1:x8}' -f $p[0], [uint32]([int64]$old -band 0xFFFFFFFFL))) }
             else { $lines.Add(('; {0} had a value type this undo file can''t hold, so it''s not restored' -f $p[0])) }
         }
         try {
@@ -1936,7 +1942,7 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
             $old = if ($item) { $item.GetValue($name, $null, 'DoNotExpandEnvironmentNames') } else { $null }
             if ($null -eq $old) { $lines.Add("$q=-"); continue }
             switch ($item.GetValueKind($name)) {
-                'DWord'  { $lines.Add(('{0}=dword:{1:x8}' -f $q, [uint32]([int64]$old -band 0xFFFFFFFF))) }
+                'DWord'  { $lines.Add(('{0}=dword:{1:x8}' -f $q, [uint32]([int64]$old -band 0xFFFFFFFFL))) }
                 'String' { $lines.Add(('{0}="{1}"' -f $q, ($old -replace '\\', '\\' -replace '"', '\"'))) }
                 'Binary' { $lines.Add(('{0}=hex:{1}' -f $q, (($old | ForEach-Object { '{0:x2}' -f $_ }) -join ','))) }
                 default  { $lines.Add("; $name had a value type this undo file can't hold, so it's not restored") }
