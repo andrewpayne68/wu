@@ -1338,15 +1338,24 @@ Write-Status ''
 Write-Host "`r" -NoNewline
 
 $needWinget = -not $wgVer -or ($latest -and $wgVer -lt $latest)
-$needStore  = -not $storeVer
+# Windows Server 2022 and earlier (before build 26100, Server 2025): Microsoft's Store package
+# refuses them (winget 0x803FB104) and wsreset never installed it either, so don't try. Nothing
+# needs it there: winget and option 3 (Store app updates) work without the Store app.
+$storeNotOffered = $isServer -and ([int]$cv.CurrentBuildNumber -lt 26100)
+$needStore  = -not $storeVer -and -not $storeNotOffered
 Write-Line ('  {0,-17}' -f 'Microsoft Store') White -NoNewline
-if ($storeVer) { Write-Line "installed ($storeVer)" Green } else { Write-Line 'not installed' Yellow }
+if ($storeVer) { Write-Line "installed ($storeVer)" Green }
+elseif ($storeNotOffered) { Write-Line "not installed - not offered for this Windows Server, so it's skipped (winget works without it)" DarkGray }
+else { Write-Line 'not installed' Yellow }
 Write-Line ('  {0,-17}' -f 'winget') White -NoNewline
 if (-not $wgVer) { Write-Line 'not installed' Yellow }
 elseif ($needWinget) { Write-Line ("v{0}, v{1} is available" -f $wgVer, $latest) Yellow }
 else { Write-Line ("v{0} (latest)" -f $wgVer) Green }
 Write-Line
-if (-not $needWinget -and -not $needStore) { Write-Line '  Nothing to do: both are installed.' Green; Write-Line; exit 0 }
+if (-not $needWinget -and -not $needStore) {
+    Write-Line $(if ($storeNotOffered -and -not $storeVer) { '  Nothing to do: winget is up to date.' } else { '  Nothing to do: both are installed.' }) Green
+    Write-Line; exit 0
+}
 if ($needWinget -and -not $rel) {
     Write-Line "  Couldn't reach GitHub to get winget. Check the internet connection and try again." Red
     if (-not $needStore) { Write-Line; exit 1 }
