@@ -3236,6 +3236,17 @@ public static class WuSrApi {
         elseif ($choice -eq '2') { Invoke-WingetPart }
         elseif ($choice -eq '3') { Invoke-StorePart }
         elseif ($choice -eq '4') {
+            # No working winget (a new Server 2022 or LTSC): offer option 10 first, which shows what's
+            # installed and asks [Y/n] itself. The installer can manage without it, but this sets winget
+            # up properly for all users.
+            $wgOk = $false
+            $wgPath = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
+            if (Test-Path $wgPath) { try { $null = & $wgPath --version 2>$null; $wgOk = ($LASTEXITCODE -eq 0) } catch { } }
+            if (-not $wgOk) {
+                Write-Line "  winget isn't installed (or doesn't run) - option 10 can install it first:" Yellow
+                Write-Line
+                Invoke-AppInstallerPart
+            }
             Invoke-External 'OhMyPosh Terminal Setup and Theme' 'irm https://raw.githubusercontent.com/andrewpayne68/windows-terminal-ohmyposh/main/install.ps1 | iex'
             Set-TerminalColorScheme 'CGA' $cgaScheme
         }

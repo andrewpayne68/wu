@@ -14,7 +14,7 @@ After each one finishes you're back at the menu.
 
 **Restore points:** before Windows Update installs anything (1), before Repair Windows (6) and before the tweaks (11), wu makes a System Restore point ("wu: before ..."), so you can roll back from Settings > System > Recovery > System Restore. If System Restore is off it asks to turn it on. Windows normally allows only one restore point a day; wu lifts that limit for its own restore point and puts it back straight after. Windows Server has no System Restore, so there it just says none was made.
 
-- **4** runs the [Windows Terminal + Oh My Posh installer](https://github.com/andrewpayne68/windows-terminal-ohmyposh): `irm https://raw.githubusercontent.com/andrewpayne68/windows-terminal-ohmyposh/main/install.ps1 | iex`, then sets Windows Terminal's default color scheme to **CGA** (the same as Settings > Color schemes > CGA > Set as default)
+- **4** runs the [Windows Terminal + Oh My Posh installer](https://github.com/andrewpayne68/windows-terminal-ohmyposh): `irm https://raw.githubusercontent.com/andrewpayne68/windows-terminal-ohmyposh/main/install.ps1 | iex`. If winget isn't installed (or doesn't run), it first offers option 10 to install it. It then sets Windows Terminal's default color scheme to **CGA** (the same as Settings > Color schemes > CGA > Set as default)
 - **5** runs [Chris Titus Tech's Windows Utility](https://github.com/ChrisTitusTech/winutil): `irm christitus.com/win | iex`. WinUtil opens its own window; close it to return to the menu.
 
 Both run in their own Windows PowerShell 5.1 process in the same window, so they can't interfere with the menu.
