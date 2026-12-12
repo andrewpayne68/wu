@@ -3114,36 +3114,20 @@ public static class WuSrApi {
     }
 
     # ================================================================ EXTRAS
-    # Runs a one-line installer (irm ... | iex) in its own Windows PowerShell 5.1 process
-    # in this window, so it can't disturb the menu, then comes back to the menu.
-    function Invoke-External([string]$Title, [string]$Command) {
+    # Options 4, 5 and 18 run a one-line installer (irm <url> | iex) inside this PowerShell instead
+    # of a new process. Microsoft Defender blocks a new powershell.exe whose command line is
+    # "-ExecutionPolicy Bypass -Command irm <url> | iex" as a download-and-run trojan, whatever the
+    # script is. The script runs in its own child scope, so it can't disturb the menu, then comes back.
+    function Invoke-Remote([string]$Title, [string]$Url) {
         Write-Line ("  {0}" -f $Title.ToUpper()) Green
-        Write-Line ("  Running: {0}" -f $Command) DarkGray
+        Write-Line ("  Loading {0} ..." -f $Url) DarkGray
         Write-Line
         try {
-            $p = Start-WindowsPowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', "`"$Command`"")
-            Write-Line
-            if ($p.ExitCode -eq 0) { Write-Line "  $Title finished." Green }
-            else { Write-Line ("  {0} finished with exit code {1}." -f $Title, $p.ExitCode) Yellow }
-        } catch {
-            Write-Line ("  Couldn't run {0}: {1}" -f $Title, $_.Exception.Message) Red
-        }
-        Write-Line
-    }
-
-    # Option 18: runs vmtools inside this PowerShell instead of a new process. Microsoft Defender
-    # blocks a new powershell.exe whose command line is "-ExecutionPolicy Bypass -Command irm <url> | iex"
-    # as a download-and-run trojan, whatever the script is. vmtools is one self-contained function, so
-    # running it here can't disturb the menu; q in its menu comes back here.
-    function Invoke-VMToolsPart {
-        Write-Line '  VMWARE TOOLS INSTALLER & UPDATER' Green
-        Write-Line '  Loading https://andrewpayne68.github.io/vmtools ...' DarkGray
-        try {
-            $script = Invoke-RestMethod -UseBasicParsing -Uri 'https://andrewpayne68.github.io/vmtools'
+            $script = Invoke-RestMethod -UseBasicParsing -Uri $Url
             & ([scriptblock]::Create([string]$script))
         } catch [System.Management.Automation.PipelineStoppedException] { throw }
         catch {
-            Write-Line ("  Couldn't run VMware Tools Installer & Updater: {0}" -f $_.Exception.Message) Red
+            Write-Line ("  Couldn't run {0}: {1}" -f $Title, $_.Exception.Message) Red
         }
         Write-Line
     }
@@ -3266,10 +3250,10 @@ public static class WuSrApi {
                 Write-Line
                 Invoke-AppInstallerPart
             }
-            Invoke-External 'OhMyPosh Terminal Setup and Theme' 'irm https://raw.githubusercontent.com/andrewpayne68/windows-terminal-ohmyposh/main/install.ps1 | iex'
+            Invoke-Remote 'OhMyPosh Terminal Setup and Theme' 'https://raw.githubusercontent.com/andrewpayne68/windows-terminal-ohmyposh/main/install.ps1'
             Set-TerminalColorScheme 'CGA' $cgaScheme
         }
-        elseif ($choice -eq '5') { Invoke-External 'Chris Titus Windows Utility' 'irm christitus.com/win | iex' }
+        elseif ($choice -eq '5') { Invoke-Remote 'Chris Titus Windows Utility' 'https://christitus.com/win' }
         elseif ($choice -eq '6') { Invoke-RepairPart }
         elseif ($choice -eq '7') { Invoke-CleanupPart }
         elseif ($choice -eq '8') { Invoke-HistoryPart }
@@ -3282,7 +3266,7 @@ public static class WuSrApi {
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
         elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
         elseif ($choice -eq '17') { Show-SystemInfo }
-        elseif ($choice -eq '18') { Invoke-VMToolsPart }
+        elseif ($choice -eq '18') { Invoke-Remote 'VMware Tools Installer & Updater' 'https://andrewpayne68.github.io/vmtools' }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
