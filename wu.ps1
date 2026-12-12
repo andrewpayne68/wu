@@ -11,6 +11,7 @@
         12) Add 'wu' Command (then just type wu)   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) System Information
+        18) VMware Tools Installer & Updater
         r) Reboot   q) Quit
 
     With options (skip the menu):
@@ -3214,6 +3215,7 @@ public static class WuSrApi {
         'Debloat Microsoft Edge'
         'Terminal (Admin) Shortcut'
         'System Information'
+        'VMware Tools Installer & Updater'
     )
     while ($true) {
         $w = Get-ConsoleWidth
@@ -3263,6 +3265,7 @@ public static class WuSrApi {
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
         elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
         elseif ($choice -eq '17') { Show-SystemInfo }
+        elseif ($choice -eq '18') { Invoke-External 'VMware Tools Installer & Updater' 'irm https://andrewpayne68.github.io/vmtools | iex' }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
@@ -3294,7 +3297,7 @@ public static class WuSrApi {
             Write-Line '  Not restarted.' DarkGray
             Write-Line
         }
-        else { Write-Line '  Please enter a number from 1 to 17, r or q.' Yellow; Write-Line; continue }
+        else { Write-Line '  Please enter a number from 1 to 18, r or q.' Yellow; Write-Line; continue }
         Write-Line ('  ' + ('=' * ((Get-ConsoleWidth) - 4))) DarkGray
         Write-Line
     }

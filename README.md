@@ -8,7 +8,7 @@ It elevates itself if needed (UAC prompt, then continues in an admin Windows Ter
 
 ![The WINDOWS CLI MENU in Windows Terminal: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft, 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Add 'wu' Command, q Quit](menu.png)
 
-Plus **13 Enable SSH to this Computer**, **14 Enable RDP Connections to this Computer**, **15 Debloat Microsoft Edge**, **16 Terminal (Admin) Shortcut**, **17 System Information** and **r Reboot** (added after the screenshot was taken).
+Plus **13 Enable SSH to this Computer**, **14 Enable RDP Connections to this Computer**, **15 Debloat Microsoft Edge**, **16 Terminal (Admin) Shortcut**, **17 System Information**, **18 VMware Tools Installer & Updater** and **r Reboot** (added after the screenshot was taken).
 
 After each one finishes you're back at the menu.
 
@@ -173,6 +173,10 @@ C Drive Free:   412.33 GB
 ```
 
 The edition name includes the Server year (2019, 2022 or 2025), and LTSC IoT is labelled as LTSC. GPU Memory comes from the graphics driver, because Windows' usual figure tops out at 4 GB. Integrated or virtual graphics show as "Shared Memory".
+
+## 18. VMware Tools Installer & Updater
+
+Runs [vmtools](https://github.com/andrewpayne68/vmtools) (`irm https://andrewpayne68.github.io/vmtools | iex`) in its own Windows PowerShell 5.1 process in the same window, like options 4 and 5. In a Windows VM on VMware ESXi / vSphere, Workstation, Fusion or Player, it works out which VMware Tools suits that Windows and VMware product, then downloads it from packages.vmware.com and installs or updates it with a progress bar, a signature check and a restart prompt. Its own menu also offers a specific version, download only (installer or ISO), a prerequisites check and uninstall. Press `q` there to come back to this menu.
 
 ## r. Reboot
 
