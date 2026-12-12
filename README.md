@@ -174,7 +174,7 @@ The edition name includes the Server year (2019, 2022 or 2025), and LTSC IoT is 
 
 ## 18. VMware Tools Installer & Updater
 
-Runs [vmtools](https://github.com/andrewpayne68/vmtools) (`irm https://andrewpayne68.github.io/vmtools | iex`) in its own Windows PowerShell 5.1 process in the same window, like options 4 and 5. In a Windows VM on VMware ESXi / vSphere, Workstation, Fusion or Player, it works out which VMware Tools suits that Windows and VMware product, then downloads it from packages.vmware.com and installs or updates it with a progress bar, a signature check and a restart prompt. Its own menu also offers a specific version, download only (installer or ISO), a prerequisites check and uninstall. Press `q` there to come back to this menu.
+Runs [vmtools](https://github.com/andrewpayne68/vmtools) (the same as `irm https://andrewpayne68.github.io/vmtools | iex`) inside wu's own PowerShell. Unlike options 4 and 5 it doesn't start a new PowerShell process: Microsoft Defender blocks a new `powershell.exe` whose command line downloads and runs a script as a "Trojan", whatever the script is. In a Windows VM on VMware ESXi / vSphere, Workstation, Fusion or Player, it works out which VMware Tools suits that Windows and VMware product, then downloads it from packages.vmware.com and installs or updates it with a progress bar, a signature check and a restart prompt. Its own menu also offers a specific version, download only (installer or ISO), a prerequisites check and uninstall. Press `q` there to come back to this menu.
 
 ## r. Reboot
 

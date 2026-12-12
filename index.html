@@ -3131,6 +3131,23 @@ public static class WuSrApi {
         Write-Line
     }
 
+    # Option 18: runs vmtools inside this PowerShell instead of a new process. Microsoft Defender
+    # blocks a new powershell.exe whose command line is "-ExecutionPolicy Bypass -Command irm <url> | iex"
+    # as a download-and-run trojan, whatever the script is. vmtools is one self-contained function, so
+    # running it here can't disturb the menu; q in its menu comes back here.
+    function Invoke-VMToolsPart {
+        Write-Line '  VMWARE TOOLS INSTALLER & UPDATER' Green
+        Write-Line '  Loading https://andrewpayne68.github.io/vmtools ...' DarkGray
+        try {
+            $script = Invoke-RestMethod -UseBasicParsing -Uri 'https://andrewpayne68.github.io/vmtools'
+            & ([scriptblock]::Create([string]$script))
+        } catch [System.Management.Automation.PipelineStoppedException] { throw }
+        catch {
+            Write-Line ("  Couldn't run VMware Tools Installer & Updater: {0}" -f $_.Exception.Message) Red
+        }
+        Write-Line
+    }
+
     # Sets the default color scheme for every Windows Terminal profile (profiles.defaults.colorScheme),
     # the same as Settings > Color schemes > Set as default. Terminal picks the change up live.
     # CGA's colors, copied from Windows Terminal's defaults.json.
@@ -3265,7 +3282,7 @@ public static class WuSrApi {
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
         elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
         elseif ($choice -eq '17') { Show-SystemInfo }
-        elseif ($choice -eq '18') { Invoke-External 'VMware Tools Installer & Updater' 'irm https://andrewpayne68.github.io/vmtools | iex' }
+        elseif ($choice -eq '18') { Invoke-VMToolsPart }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
