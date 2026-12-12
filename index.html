@@ -11,7 +11,7 @@
         12) Add 'wu' Command (then just type wu)   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) System Information
-        18) VMware Tools Installer & Updater
+        18) VMware Tools Installer & Updater   19) Install OLED Theme for Windows 11 (Windhawk)
         r) Reboot   q) Quit
 
     With options (skip the menu):
@@ -3114,7 +3114,7 @@ public static class WuSrApi {
     }
 
     # ================================================================ EXTRAS
-    # Options 4, 5 and 18 run a one-line installer (irm <url> | iex) inside this PowerShell instead
+    # Options 4, 5, 18 and 19 run a one-line installer (irm <url> | iex) inside this PowerShell instead
     # of a new process. Microsoft Defender blocks a new powershell.exe whose command line is
     # "-ExecutionPolicy Bypass -Command irm <url> | iex" as a download-and-run trojan, whatever the
     # script is. The script runs in its own child scope, so it can't disturb the menu, then comes back.
@@ -3217,6 +3217,7 @@ public static class WuSrApi {
         'Terminal (Admin) Shortcut'
         'System Information'
         'VMware Tools Installer & Updater'
+        'Install OLED Theme for Windows 11 (Windhawk)'
     )
     while ($true) {
         $w = Get-ConsoleWidth
@@ -3267,6 +3268,7 @@ public static class WuSrApi {
         elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
         elseif ($choice -eq '17') { Show-SystemInfo }
         elseif ($choice -eq '18') { Invoke-Remote 'VMware Tools Installer & Updater' 'https://andrewpayne68.github.io/vmtools' }
+        elseif ($choice -eq '19') { Invoke-Remote 'Install OLED Theme for Windows 11 (Windhawk)' 'https://andrewpayne68.github.io/theme' }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
@@ -3298,7 +3300,7 @@ public static class WuSrApi {
             Write-Line '  Not restarted.' DarkGray
             Write-Line
         }
-        else { Write-Line '  Please enter a number from 1 to 18, r or q.' Yellow; Write-Line; continue }
+        else { Write-Line '  Please enter a number from 1 to 19, r or q.' Yellow; Write-Line; continue }
         Write-Line ('  ' + ('=' * ((Get-ConsoleWidth) - 4))) DarkGray
         Write-Line
     }
