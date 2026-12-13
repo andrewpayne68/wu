@@ -6,7 +6,7 @@ irm https://andrewpayne68.github.io/wu | iex
 
 It elevates itself if needed (UAC prompt, then continues in an admin Windows Terminal tab) and shows a menu:
 
-![The WINDOWS CLI MENU in Windows Terminal on Windows 11 IoT Enterprise LTSC: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft (all users / update check off), 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Add 'wu' Command, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 System Information, 18 VMware Tools Installer & Updater, 19 Install OLED Theme for Windows 11 (Windhawk), r Reboot, q Quit](menu.png)
+![The WINDOWS CLI MENU in Windows Terminal on Windows 11 IoT Enterprise LTSC: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft (all users / update check off), 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Add 'wu' Command, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 System Information, 18 VMware Tools Installer & Updater, 19 Install OLED Theme for Windows 11 (Windhawk), 20 Install DesktopInfo (all users / startup), r Reboot, q Quit](menu.png)
 
 After each one finishes you're back at the menu.
 
