@@ -3134,15 +3134,27 @@ public static class WuSrApi {
         'templates\export-to-xml.xml'   = $null
     }
     function Get-DesktopInfoDir { Join-Path $env:SystemDrive 'DesktopInfo' }
-    # Is DesktopInfo running on this desktop (this Windows session)?
-    function Test-DesktopInfoRunning {
-        $sid = (Get-Process -Id $PID).SessionId
-        [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.Path -and $_.Path -like "$(Get-DesktopInfoDir)\*" })
+    # Every DesktopInfo that's running, wherever it was started from (an older copy may run from
+    # another folder, e.g. C:\DesktopInfo3010), with the ini it uses: /ini=<file> on its command line
+    # (relative to its folder), otherwise desktopinfo.ini next to the exe.
+    function Get-DesktopInfoProcesses {
+        $mySession = (Get-Process -Id $PID).SessionId
+        @(Get-CimInstance Win32_Process -Filter "Name LIKE 'DesktopInfo%'" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath } | ForEach-Object {
+            $exeDir = Split-Path $_.ExecutablePath -Parent
+            $ini = Join-Path $exeDir 'desktopinfo.ini'
+            if ("$($_.CommandLine)" -match '/ini=(?:"([^"]+)"|(\S+))') {
+                $given = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
+                $ini = if ([IO.Path]::IsPathRooted($given)) { $given } else { Join-Path $exeDir $given }
+            }
+            [pscustomobject]@{ Id = [int]$_.ProcessId; Exe = $_.ExecutablePath; Dir = $exeDir; Ini = $ini; Here = ($_.SessionId -eq $mySession) }
+        })
     }
+    # Is DesktopInfo running on this desktop (this Windows session), from any folder?
+    function Test-DesktopInfoRunning { [bool](Get-DesktopInfoProcesses | Where-Object Here) }
     # Starts DesktopInfo on this desktop if it isn't running, through Explorer so it isn't elevated like wu.
-    function Start-DesktopInfoHere {
-        $dir = Get-DesktopInfoDir
-        $exe = Join-Path $dir 'DesktopInfo64.exe'
+    function Start-DesktopInfoHere([string]$Exe = (Join-Path (Get-DesktopInfoDir) 'DesktopInfo64.exe')) {
+        $dir = Split-Path $Exe -Parent
+        $exe = $Exe
         if (-not (Test-Path -LiteralPath $exe) -or (Test-DesktopInfoRunning)) { return }
         try { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$exe`"" }
         catch { try { Start-Process -FilePath $exe -WorkingDirectory $dir } catch {} }
@@ -3179,8 +3191,8 @@ public static class WuSrApi {
     # Windows 11 still reports ProductName as "Windows 10 Pro" (etc.) in the registry, and Andy's ini
     # reads %productname% from there. On Windows 11 (build 22000+, not Server) this offers to comment
     # out that REG line and set productname to the right name instead, e.g. "set productname = Windows 11 Pro".
-    function Repair-DesktopInfoWindowsName {
-        $ini = Join-Path (Get-DesktopInfoDir) 'desktopinfo.ini'
+    function Repair-DesktopInfoWindowsName([string]$Ini = (Join-Path (Get-DesktopInfoDir) 'desktopinfo.ini')) {
+        $ini = $Ini
         if (-not (Test-Path -LiteralPath $ini)) { return }
         $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
         $build = 0; [void][int]::TryParse("$($cv.CurrentBuild)", [ref]$build)
@@ -3230,8 +3242,8 @@ public static class WuSrApi {
     # DesktopInfo 3.1 scales its fonts on a 4K (high DPI) screen but not its width, so the text gets
     # cut off. This shows the width= in [options] and asks for a new one (Enter keeps it), with a
     # suggestion from the display scaling. DesktopInfo notices the ini has changed and reloads by itself.
-    function Set-DesktopInfoWidth {
-        $ini = Join-Path (Get-DesktopInfoDir) 'desktopinfo.ini'
+    function Set-DesktopInfoWidth([string]$Ini = (Join-Path (Get-DesktopInfoDir) 'desktopinfo.ini')) {
+        $ini = $Ini
         if (-not (Test-Path -LiteralPath $ini)) { return }
         try {
             $bytes = [IO.File]::ReadAllBytes($ini)
@@ -3299,9 +3311,18 @@ public static class WuSrApi {
         $dir = Get-DesktopInfoDir
         $exe = Join-Path $dir 'DesktopInfo64.exe'
         $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-        $have = if (Test-Path -LiteralPath $exe) { try { (Get-Item -LiteralPath $exe).VersionInfo.FileVersion } catch { 'unknown version' } } else { $null }
+        $fileVer = { param($p) try { $v = (Get-Item -LiteralPath $p).VersionInfo.FileVersion; if ($v) { $v } else { 'unknown version' } } catch { 'unknown version' } }
+        $have = if (Test-Path -LiteralPath $exe) { & $fileVer $exe } else { $null }
+        # Also look for DesktopInfo running from anywhere else (an older copy in another folder).
+        $procs = Get-DesktopInfoProcesses
+        $elsewhere = @($procs | Where-Object { $_.Dir -ne $dir } | Sort-Object Exe -Unique)
         Write-Line ('  {0,-11}' -f 'Installed') White -NoNewline
-        Write-Line $(if ($have) { "$have  ($dir)" } else { 'not installed' }) Gray
+        Write-Line $(if ($have) { "$have  ($dir)" } elseif ($elsewhere) { "not in $dir" } else { 'not installed' }) Gray
+        if ($have -and ($procs | Where-Object { $_.Dir -eq $dir })) { Write-Line ('  {0,-11}running' -f '') DarkGray }
+        foreach ($p in $elsewhere) {
+            Write-Line ('  {0,-11}' -f 'Running') White -NoNewline
+            Write-Line ("{0}  ({1})" -f (& $fileVer $p.Exe), $p.Exe) Gray
+        }
         Write-Line ('  {0,-11}' -f 'Available') White -NoNewline
         Write-Line ("{0}  (x64, also runs on ARM64)" -f $diVersion) Gray
         Write-Line
@@ -3309,6 +3330,12 @@ public static class WuSrApi {
 
         if ($have) {
             $a = Read-Host '  DesktopInfo is already installed. Reinstall it (your desktopinfo.ini is backed up first)? [y/N]'
+            $go = "$a".Trim() -match '^y'
+        } elseif ($elsewhere) {
+            Write-Line ("  DesktopInfo is already running from {0}." -f (($elsewhere | ForEach-Object Dir) -join ', ')) Yellow
+            Write-Line ("  Installing puts {0} in {1} for all users, closes the DesktopInfo that's running and replaces its startup shortcut." -f $diVersion, $dir) DarkGray
+            Write-Line '  The old folder is left as it is. Say no to keep the copy you have and just check its settings.' DarkGray
+            $a = Read-Host ("  Install DesktopInfo {0} to {1}? [y/N]" -f $diVersion, $dir)
             $go = "$a".Trim() -match '^y'
         } else {
             $a = Read-Host ("  Install DesktopInfo {0} to {1} for all users? [Y/n]" -f $diVersion, $dir)
@@ -3340,11 +3367,12 @@ public static class WuSrApi {
                 }
                 Write-Line '        SHA256 and signature check out' DarkGray
 
-                # A running copy locks the exe: close it (for every signed-in user) before copying.
-                $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -like "$dir\*" })
+                # Close every running DesktopInfo (any folder, every signed-in user): one in this folder
+                # locks the exe, and one from another folder would otherwise run alongside the new one.
+                $running = @(Get-DesktopInfoProcesses)
                 if ($running) {
                     Write-Line ("        closing DesktopInfo ({0} running)" -f $running.Count) DarkGray
-                    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+                    foreach ($r in $running) { Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue }
                     Start-Sleep -Milliseconds 800
                 }
                 $null = New-Item -ItemType Directory -Path (Join-Path $dir 'templates') -Force
@@ -3362,12 +3390,14 @@ public static class WuSrApi {
                 $lnk = Join-Path $startup 'DesktopInfo.lnk'
                 $shell = New-Object -ComObject WScript.Shell
                 try {
-                    # Drop any other startup shortcut to DesktopInfo so it doesn't start twice.
-                    Get-ChildItem -LiteralPath $startup -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $lnk } | ForEach-Object {
+                    # Drop any other startup shortcut to DesktopInfo (all users', and this account's own)
+                    # so it doesn't start twice.
+                    $startups = @($startup, [Environment]::GetFolderPath('Startup')) | Where-Object { $_ } | Select-Object -Unique
+                    Get-ChildItem -LiteralPath $startups -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $lnk } | ForEach-Object {
                         $t = try { $shell.CreateShortcut($_.FullName).TargetPath } catch { '' }
                         if ((Split-Path "$t" -Leaf) -like 'DesktopInfo*.exe') {
                             Remove-Item -LiteralPath $_.FullName -Force
-                            Write-Line ("        removed the old startup shortcut {0}" -f $_.Name) DarkGray
+                            Write-Line ("        removed the old startup shortcut {0}" -f $_.FullName) DarkGray
                         }
                     }
                     $sc = $shell.CreateShortcut($lnk)
@@ -3386,20 +3416,33 @@ public static class WuSrApi {
             } finally {
                 if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
             }
-        } elseif (-not $have) {
+        } elseif (-not $have -and -not $elsewhere) {
             Write-Line '  Nothing installed.' DarkGray; Write-Line; return
         } else {
-            Write-Line '  Not reinstalled.' DarkGray
+            Write-Line $(if ($have) { '  Not reinstalled.' } else { '  Not installed - checking the copy that is running.' }) DarkGray
         }
 
+        # Which copy to check: the new install, else the one running on this desktop, else C:\DesktopInfo,
+        # else one running for another user.
+        $target = $null
+        if (-not $go) {
+            $target = $procs | Where-Object Here | Select-Object -First 1
+            if (-not $target -and -not $have) { $target = $procs | Select-Object -First 1 }
+        }
+        $useExe = if ($target) { $target.Exe } else { $exe }
+        $useIni = if ($target) { $target.Ini } else { Join-Path $dir 'desktopinfo.ini' }
+        if ($target -and $target.Dir -ne $dir) { Write-Line ("  Settings file: {0}" -f $useIni) DarkGray }
+
         # Start it first, so the Windows name and the width can be seen changing on the desktop.
-        Start-DesktopInfoHere
-        Repair-DesktopInfoWindowsName
-        Set-DesktopInfoWidth
+        Start-DesktopInfoHere $useExe
+        Repair-DesktopInfoWindowsName $useIni
+        Set-DesktopInfoWidth $useIni
 
         if ($go) {
             Write-Line
             Write-Line '  DesktopInfo is installed and starts for every user when they sign in.' White
+            $old = @($elsewhere | ForEach-Object Dir | Sort-Object -Unique)
+            if ($old) { Write-Line ("  The old copy in {0} was left as it is; delete it when you no longer need it." -f ($old -join ', ')) DarkGray }
         }
         Write-Line
     }
