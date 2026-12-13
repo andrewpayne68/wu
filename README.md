@@ -190,7 +190,8 @@ Installs [DesktopInfo](https://www.glenn.delahoy.com/desktopinfo/) 3.1.0 by Glen
 - **ARM64:** the x64 build also runs on ARM64 Windows.
 - **If it's already installed:** wu offers to reinstall it. The existing `desktopinfo.ini` is saved first as `desktopinfo.ini.bak-<date>`, and any other startup shortcut to DesktopInfo is removed so it doesn't start twice.
 - **Wrong Windows name on Windows 11:** Windows 11 still reports itself as "Windows 10 Pro" in the registry (`ProductName`), so DesktopInfo shows Windows 10. On Windows 11, wu offers to fix this in the ini. It comments out the registry line and sets the right name, for example `set productname = Windows 11 Pro`. It does this check even if you don't reinstall.
-- **Width on 4K screens:** DesktopInfo 3.1 scales its fonts on high-DPI screens but not its width, so text can be cut off. wu shows the current `width=` from the ini and the display scaling (with a suggested width), and asks for a new width. Press Enter to keep the current one. DesktopInfo notices the change to the ini and reloads by itself.
+- **Width on 4K screens:** DesktopInfo 3.1 scales its fonts on high-DPI screens but not its width, so text can be cut off. wu shows the current `width=` from the ini and the display scaling (with a suggested width), and asks for a new width. Each width you type is saved straight away and shows on the desktop within a few seconds, because DesktopInfo reloads the ini by itself. Keep trying widths until it looks right, then press Enter.
+- **See it while you set it up:** wu starts DesktopInfo on your desktop before asking about the Windows name and the width, so you can see each change as you make it.
 
 ## r. Reboot
 

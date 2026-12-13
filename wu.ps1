@@ -3134,6 +3134,22 @@ public static class WuSrApi {
         'templates\export-to-xml.xml'   = $null
     }
     function Get-DesktopInfoDir { Join-Path $env:SystemDrive 'DesktopInfo' }
+    # Is DesktopInfo running on this desktop (this Windows session)?
+    function Test-DesktopInfoRunning {
+        $sid = (Get-Process -Id $PID).SessionId
+        [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $sid -and $_.Path -and $_.Path -like "$(Get-DesktopInfoDir)\*" })
+    }
+    # Starts DesktopInfo on this desktop if it isn't running, through Explorer so it isn't elevated like wu.
+    function Start-DesktopInfoHere {
+        $dir = Get-DesktopInfoDir
+        $exe = Join-Path $dir 'DesktopInfo64.exe'
+        if (-not (Test-Path -LiteralPath $exe) -or (Test-DesktopInfoRunning)) { return }
+        try { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$exe`"" }
+        catch { try { Start-Process -FilePath $exe -WorkingDirectory $dir } catch {} }
+        # Give it a moment to appear, so the questions after this can be judged on screen.
+        for ($i = 0; $i -lt 20 -and -not (Test-DesktopInfoRunning); $i++) { Start-Sleep -Milliseconds 250 }
+        if (Test-DesktopInfoRunning) { Write-Line '  DesktopInfo is running on the desktop, so the changes below show as you make them.' DarkGray }
+    }
     # Downloads a file with a live progress bar.
     function Save-DownloadFile([string]$Url, [string]$Path) {
         $req = [Net.HttpWebRequest]::Create($Url)
@@ -3245,27 +3261,34 @@ public static class WuSrApi {
             Write-Line ('  {0,-11}' -f 'Width') White -NoNewline
             Write-Line ("{0}  (display scaling {1:N0}%)" -f $(if ($cur) { "$cur pixels" } else { 'not set' }), ($scale * 100)) Gray
             Write-Line '  DesktopInfo scales its fonts on high-DPI (4K) screens but not its width, so text can be cut off.' DarkGray
-            $hint = ''
             if ($cur -and $scale -gt 1) {
                 $suggest = [int][Math]::Round($cur * $scale)
                 Write-Line ("  At {0:N0}% scaling, {1} x {2:N2} = {3} pixels (if {1} was set for 100%)." -f ($scale * 100), $cur, $scale, $suggest) DarkGray
             }
-            $a = ([string](Read-Host ("  New width in pixels, or Enter to keep {0}" -f $(if ($cur) { $cur } else { 'it as it is' })))).Trim()
-            if (-not $a) { Write-Line '  Width: left as it is.' DarkGray; return }
-            $new = 0
-            if (-not [int]::TryParse($a, [ref]$new) -or $new -lt 100 -or $new -gt 4000) {
-                Write-Line '  Width: that isn''t a number from 100 to 4000, so it was left as it is.' Yellow; return
+            if (Test-DesktopInfoRunning) { Write-Line '  Each width you type shows on the desktop within a few seconds.' DarkGray }
+            # Ask until Enter: each new width is saved straight away, so it can be tried and adjusted.
+            $changed = $false
+            while ($true) {
+                $prompt = if ($changed) { "  Another width to try, or Enter if it looks right [{0}]" -f $cur }
+                          else { "  New width in pixels, or Enter to keep {0}" -f $(if ($cur) { $cur } else { 'it as it is' }) }
+                $a = ([string](Read-Host $prompt)).Trim()
+                if (-not $a) { if (-not $changed) { Write-Line '  Width: left as it is.' DarkGray }; return }
+                $new = 0
+                if (-not [int]::TryParse($a, [ref]$new) -or $new -lt 100 -or $new -gt 4000) {
+                    Write-Line '  Please type a number from 100 to 4000, or just press Enter.' Yellow; continue
+                }
+                if ($cur -eq $new) { Write-Line ("  Width: already {0}." -f $new) DarkGray; continue }
+                if ($at -ge 0) { $lines[$at] = "width=$new" }
+                else {
+                    # No width= yet: put it after the last right= / left= / top= line, or straight after [options].
+                    $at = $head + 1
+                    for ($i = $head + 1; $i -lt $end; $i++) { if ($lines[$i] -match '^\s*(top|right|left|bottom)\s*=') { $at = $i + 1 } }
+                    $lines.Insert($at, "width=$new")
+                }
+                [IO.File]::WriteAllText($ini, ($lines -join $nl) + $nl, (New-Object Text.UTF8Encoding $bom))
+                Write-Line ("  Width: set to {0}" -f $new) Green
+                $cur = $new; $changed = $true
             }
-            if ($cur -eq $new) { Write-Line ("  Width: already {0}." -f $new) DarkGray; return }
-            if ($at -ge 0) { $lines[$at] = "width=$new" }
-            else {
-                # No width= yet: put it after the last right= / left= / top= line, or straight after [options].
-                $pos = $head + 1
-                for ($i = $head + 1; $i -lt $end; $i++) { if ($lines[$i] -match '^\s*(top|right|left|bottom)\s*=') { $pos = $i + 1 } }
-                $lines.Insert($pos, "width=$new")
-            }
-            [IO.File]::WriteAllText($ini, ($lines -join $nl) + $nl, (New-Object Text.UTF8Encoding $bom))
-            Write-Line ("  Width: set to {0} - DesktopInfo picks up the change by itself in a few seconds." -f $new) Green
         } catch {
             Write-Line ("  Width: couldn't update {0}: {1}" -f $ini, $_.Exception.Message) Red
         }
@@ -3369,15 +3392,14 @@ public static class WuSrApi {
             Write-Line '  Not reinstalled.' DarkGray
         }
 
+        # Start it first, so the Windows name and the width can be seen changing on the desktop.
+        Start-DesktopInfoHere
         Repair-DesktopInfoWindowsName
         Set-DesktopInfoWidth
 
         if ($go) {
-            # Start it now for this account, through Explorer so it isn't elevated like wu.
-            try { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$exe`"" }
-            catch { try { Start-Process -FilePath $exe -WorkingDirectory $dir } catch {} }
             Write-Line
-            Write-Line '  DesktopInfo is running now and starts for every user when they sign in.' White
+            Write-Line '  DesktopInfo is installed and starts for every user when they sign in.' White
         }
         Write-Line
     }
