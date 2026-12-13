@@ -12,6 +12,7 @@
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) System Information
         18) VMware Tools Installer & Updater   19) Install OLED Theme for Windows 11 (Windhawk)
+        20) Install DesktopInfo (all users / startup)
         r) Reboot   q) Quit
 
     With options (skip the menu):
@@ -3113,6 +3114,274 @@ public static class WuSrApi {
         Write-Line
     }
 
+    # ================================================================ 20. INSTALL DESKTOPINFO
+    # Glenn Delahoy's DesktopInfo 3.1.0 with Andy's desktopinfo.ini, from the desktopinfo folder of
+    # the wu repo (GitHub Pages), into C:\DesktopInfo for everyone, started at sign-in by a shortcut in
+    # the all-users Startup folder (shell:common startup). The x64 exe also runs on ARM64 (tested).
+    $diBase    = 'https://andrewpayne68.github.io/wu/desktopinfo/'
+    $diVersion = '3.1.0'
+    # Exe and DLLs are checked against these hashes (the exe is also checked for Glenn's signature).
+    # The ini, manual and templates aren't hashed, so they can be changed in the repo freely.
+    $diFiles = [ordered]@{
+        'DesktopInfo64.exe'             = '814022030A1D7BDFB85EBC8B2B9CBD11C5F0E0516B66C2B11A61E4087E98BA0A'
+        'libeay32.dll'                  = 'A5E8150D8173CAAB16D8E38FC88DAAEE0BBF70D11EA49774C0716E73BA2A2BE1'
+        'ssleay32.dll'                  = '1EFD1B84BFDA10A6A312F8E3202CBB0F37EAC132F3B9503C554665903A860DCF'
+        'desktopinfo.ini'               = $null
+        'Desktop Info Manual.pdf'       = $null
+        'templates\export-to-html.html' = $null
+        'templates\export-to-rtf.rtf'   = $null
+        'templates\export-to-txt.txt'   = $null
+        'templates\export-to-xml.xml'   = $null
+    }
+    function Get-DesktopInfoDir { Join-Path $env:SystemDrive 'DesktopInfo' }
+    # Downloads a file with a live progress bar.
+    function Save-DownloadFile([string]$Url, [string]$Path) {
+        $req = [Net.HttpWebRequest]::Create($Url)
+        $req.UserAgent = 'wu'
+        $resp = $req.GetResponse()
+        $total = [double]$resp.ContentLength
+        $in = $resp.GetResponseStream()
+        $out = [IO.File]::Create($Path)
+        $buf = New-Object byte[] 262144
+        $done = [double]0
+        $sw = [Diagnostics.Stopwatch]::StartNew(); $last = -1000
+        try {
+            while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+                $out.Write($buf, 0, $n); $done += $n
+                if ($sw.ElapsedMilliseconds - $last -ge 200) {
+                    $last = $sw.ElapsedMilliseconds
+                    $pct = if ($total -gt 0) { $done / $total * 100 } else { 0 }
+                    $speed = $done / [Math]::Max([double]0.5, $sw.Elapsed.TotalSeconds)
+                    Write-Status ("        {0} {1,3:N0}%  {2} / {3}  {4}/s" -f (Get-Bar $pct), $pct, (Format-Size $done), (Format-Size $total), (Format-Size $speed)) Green
+                }
+            }
+        } finally { $out.Dispose(); $in.Dispose(); $resp.Close() }
+        Write-Status ("        {0} 100%  {1}  downloaded in {2}" -f (Get-Bar 100), (Format-Size $done), (Format-Elapsed $sw.Elapsed)) Green
+        Write-Line
+    }
+
+    # Windows 11 still reports ProductName as "Windows 10 Pro" (etc.) in the registry, and Andy's ini
+    # reads %productname% from there. On Windows 11 (build 22000+, not Server) this offers to comment
+    # out that REG line and set productname to the right name instead, e.g. "set productname = Windows 11 Pro".
+    function Repair-DesktopInfoWindowsName {
+        $ini = Join-Path (Get-DesktopInfoDir) 'desktopinfo.ini'
+        if (-not (Test-Path -LiteralPath $ini)) { return }
+        $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+        $build = 0; [void][int]::TryParse("$($cv.CurrentBuild)", [ref]$build)
+        $regName = "$($cv.ProductName)"
+        if ($build -lt 22000 -or "$($cv.InstallationType)" -eq 'Server' -or $regName -notmatch '^Windows 10\b') {
+            Write-Line ("  Windows name: {0} - nothing to fix" -f $regName) DarkGray
+            return
+        }
+        $want = $regName -replace '^Windows 10\b', 'Windows 11'
+        try {
+            $bytes = [IO.File]::ReadAllBytes($ini)
+            $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            $text = [IO.File]::ReadAllText($ini)
+            $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
+            $lines = [Collections.Generic.List[string]]::new()
+            foreach ($l in ($text -split "`r?`n")) { $lines.Add($l) }
+            if ($lines.Count -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+            $setAt = -1; $regAt = @()
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+                if ($lines[$i] -match '^\s*set\s+productname\s*=') { $setAt = $i }
+                elseif ($lines[$i] -match '^\s*REG\s*=.*\\ProductName\s*,.*\bset\s*:\s*productname\b') { $regAt += $i }
+            }
+            $setOk = $setAt -ge 0 -and $lines[$setAt] -match ('^\s*set\s+productname\s*=\s*' + [regex]::Escape($want) + '\s*$')
+            if ($setOk -and -not $regAt) { Write-Line ("  Windows name: already shows {0}" -f $want) DarkGray; return }
+            if ($setAt -lt 0 -and -not $regAt) {
+                Write-Line '  Windows name: desktopinfo.ini has no productname setting, so nothing was changed.' DarkGray
+                return
+            }
+            Write-Line ("  Windows reports itself as ""{0}"" in the registry, so DesktopInfo shows the wrong name." -f $regName) Yellow
+            $a = Read-Host ("  Show ""{0}"" in DesktopInfo instead? [Y/n]" -f $want)
+            if ("$a".Trim() -match '^n') { Write-Line '  Windows name: left as it is.' DarkGray; return }
+            $newSet = "set productname = $want"
+            if ($setAt -ge 0) { $lines[$setAt] = $newSet }
+            # Comment out the REG line(s) that would overwrite it, last first so the indexes hold.
+            foreach ($i in ($regAt | Sort-Object -Descending)) { $lines[$i] = '#' + $lines[$i] }
+            if ($setAt -lt 0) {
+                $lines.Insert($regAt[0], $newSet)
+                $lines.Insert($regAt[0], '# wu: Windows 11 still says "Windows 10" in the registry ProductName, so the name is set here')
+            }
+            [IO.File]::WriteAllText($ini, ($lines -join $nl) + $nl, (New-Object Text.UTF8Encoding $bom))
+            Write-Line ("  Windows name: set to {0} in {1}" -f $want, $ini) Green
+        } catch {
+            Write-Line ("  Windows name: couldn't update {0}: {1}" -f $ini, $_.Exception.Message) Red
+        }
+    }
+
+    # DesktopInfo 3.1 scales its fonts on a 4K (high DPI) screen but not its width, so the text gets
+    # cut off. This shows the width= in [options] and asks for a new one (Enter keeps it), with a
+    # suggestion from the display scaling. DesktopInfo notices the ini has changed and reloads by itself.
+    function Set-DesktopInfoWidth {
+        $ini = Join-Path (Get-DesktopInfoDir) 'desktopinfo.ini'
+        if (-not (Test-Path -LiteralPath $ini)) { return }
+        try {
+            $bytes = [IO.File]::ReadAllBytes($ini)
+            $bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            $text = [IO.File]::ReadAllText($ini)
+            $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
+            $lines = [Collections.Generic.List[string]]::new()
+            foreach ($l in ($text -split "`r?`n")) { $lines.Add($l) }
+            if ($lines.Count -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+            $head = -1
+            for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*\[\s*options\s*\]') { $head = $i; break } }
+            if ($head -lt 0) { Write-Line '  Width: desktopinfo.ini has no [options] section, so it was left alone.' DarkGray; return }
+            $end = $lines.Count
+            for ($i = $head + 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^\s*\[') { $end = $i; break } }
+            $at = -1
+            for ($i = $head + 1; $i -lt $end; $i++) { if ($lines[$i] -match '^\s*width\s*=') { $at = $i; break } }
+            $cur = if ($at -ge 0 -and $lines[$at] -match '^\s*width\s*=\s*(\d+)') { [int]$Matches[1] } else { $null }
+
+            # Display scaling of this account (96 dpi = 100%), as a hint for the new width.
+            $dpi = 0
+            foreach ($k in 'HKCU:\Control Panel\Desktop\WindowMetrics', 'HKCU:\Control Panel\Desktop') {
+                $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).$(if ($k -like '*WindowMetrics') { 'AppliedDPI' } else { 'LogPixels' })
+                if ($v) { $dpi = [int]$v; break }
+            }
+            $scale = if ($dpi -gt 0) { $dpi / 96 } else { 1 }
+            Write-Line
+            Write-Line ('  {0,-11}' -f 'Width') White -NoNewline
+            Write-Line ("{0}  (display scaling {1:N0}%)" -f $(if ($cur) { "$cur pixels" } else { 'not set' }), ($scale * 100)) Gray
+            Write-Line '  DesktopInfo scales its fonts on high-DPI (4K) screens but not its width, so text can be cut off.' DarkGray
+            $hint = ''
+            if ($cur -and $scale -gt 1) {
+                $suggest = [int][Math]::Round($cur * $scale)
+                Write-Line ("  At {0:N0}% scaling, {1} x {2:N2} = {3} pixels (if {1} was set for 100%)." -f ($scale * 100), $cur, $scale, $suggest) DarkGray
+            }
+            $a = ([string](Read-Host ("  New width in pixels, or Enter to keep {0}" -f $(if ($cur) { $cur } else { 'it as it is' })))).Trim()
+            if (-not $a) { Write-Line '  Width: left as it is.' DarkGray; return }
+            $new = 0
+            if (-not [int]::TryParse($a, [ref]$new) -or $new -lt 100 -or $new -gt 4000) {
+                Write-Line '  Width: that isn''t a number from 100 to 4000, so it was left as it is.' Yellow; return
+            }
+            if ($cur -eq $new) { Write-Line ("  Width: already {0}." -f $new) DarkGray; return }
+            if ($at -ge 0) { $lines[$at] = "width=$new" }
+            else {
+                # No width= yet: put it after the last right= / left= / top= line, or straight after [options].
+                $pos = $head + 1
+                for ($i = $head + 1; $i -lt $end; $i++) { if ($lines[$i] -match '^\s*(top|right|left|bottom)\s*=') { $pos = $i + 1 } }
+                $lines.Insert($pos, "width=$new")
+            }
+            [IO.File]::WriteAllText($ini, ($lines -join $nl) + $nl, (New-Object Text.UTF8Encoding $bom))
+            Write-Line ("  Width: set to {0} - DesktopInfo picks up the change by itself in a few seconds." -f $new) Green
+        } catch {
+            Write-Line ("  Width: couldn't update {0}: {1}" -f $ini, $_.Exception.Message) Red
+        }
+    }
+
+    function Install-DesktopInfo {
+        Write-Heading 'INSTALL DESKTOPINFO'
+        $dir = Get-DesktopInfoDir
+        $exe = Join-Path $dir 'DesktopInfo64.exe'
+        $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+        $have = if (Test-Path -LiteralPath $exe) { try { (Get-Item -LiteralPath $exe).VersionInfo.FileVersion } catch { 'unknown version' } } else { $null }
+        Write-Line ('  {0,-11}' -f 'Installed') White -NoNewline
+        Write-Line $(if ($have) { "$have  ($dir)" } else { 'not installed' }) Gray
+        Write-Line ('  {0,-11}' -f 'Available') White -NoNewline
+        Write-Line ("{0}  (x64, also runs on ARM64)" -f $diVersion) Gray
+        Write-Line
+        if ($cpu -notin 'AMD64', 'ARM64') { Write-Line '  DesktopInfo needs 64-bit Windows (x64 or ARM64).' Red; Write-Line; return }
+
+        if ($have) {
+            $a = Read-Host '  DesktopInfo is already installed. Reinstall it (your desktopinfo.ini is backed up first)? [y/N]'
+            $go = "$a".Trim() -match '^y'
+        } else {
+            $a = Read-Host ("  Install DesktopInfo {0} to {1} for all users? [Y/n]" -f $diVersion, $dir)
+            $go = "$a".Trim() -notmatch '^n'
+        }
+        Write-Line
+        if ($go) {
+            $work = Join-Path $env:TEMP 'wu-desktopinfo'
+            try {
+                if (Test-Path -LiteralPath $work) { [IO.Directory]::Delete($work, $true) }
+                $null = New-Item -ItemType Directory -Path (Join-Path $work 'templates') -Force
+                Write-Line '  Downloading DesktopInfo' White
+                $wc = New-Object Net.WebClient; $wc.Headers['User-Agent'] = 'wu'
+                try {
+                    foreach ($f in $diFiles.Keys) {
+                        $url = $diBase + (($f -split '\\' | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/')
+                        $dest = Join-Path $work $f
+                        if ($f -eq 'DesktopInfo64.exe') { Save-DownloadFile $url $dest }
+                        else { Write-Status ("        {0}" -f $f) Green; $wc.DownloadFile($url, $dest) }
+                        if ($diFiles[$f] -and (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash -ne $diFiles[$f]) {
+                            throw "$f didn't match its expected SHA256, so nothing was installed"
+                        }
+                    }
+                } finally { $wc.Dispose() }
+                Write-Status ''; Write-Host "`r" -NoNewline
+                $sig = Get-AuthenticodeSignature -LiteralPath (Join-Path $work 'DesktopInfo64.exe')
+                if ($sig.Status -ne 'Valid' -or "$($sig.SignerCertificate.Subject)" -notmatch 'Glenn Stuart Delahoy') {
+                    throw "DesktopInfo64.exe isn't validly signed by Glenn Delahoy ($($sig.Status)), so nothing was installed"
+                }
+                Write-Line '        SHA256 and signature check out' DarkGray
+
+                # A running copy locks the exe: close it (for every signed-in user) before copying.
+                $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -like "$dir\*" })
+                if ($running) {
+                    Write-Line ("        closing DesktopInfo ({0} running)" -f $running.Count) DarkGray
+                    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Start-Sleep -Milliseconds 800
+                }
+                $null = New-Item -ItemType Directory -Path (Join-Path $dir 'templates') -Force
+                $oldIni = Join-Path $dir 'desktopinfo.ini'
+                if (Test-Path -LiteralPath $oldIni) {
+                    $bak = Join-Path $dir ('desktopinfo.ini.bak-{0:yyyyMMdd-HHmmss}' -f (Get-Date))
+                    Copy-Item -LiteralPath $oldIni -Destination $bak -Force
+                    Write-Line ("        old ini saved as {0}" -f (Split-Path $bak -Leaf)) DarkGray
+                }
+                foreach ($f in $diFiles.Keys) { Copy-Item -LiteralPath (Join-Path $work $f) -Destination (Join-Path $dir $f) -Force }
+                Write-Line ("  OK      Files       {0}" -f $dir) Green
+
+                # Start for everyone at sign-in: a shortcut in the all-users Startup folder (shell:common startup).
+                $startup = [Environment]::GetFolderPath('CommonStartup')
+                $lnk = Join-Path $startup 'DesktopInfo.lnk'
+                $shell = New-Object -ComObject WScript.Shell
+                try {
+                    # Drop any other startup shortcut to DesktopInfo so it doesn't start twice.
+                    Get-ChildItem -LiteralPath $startup -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $lnk } | ForEach-Object {
+                        $t = try { $shell.CreateShortcut($_.FullName).TargetPath } catch { '' }
+                        if ((Split-Path "$t" -Leaf) -like 'DesktopInfo*.exe') {
+                            Remove-Item -LiteralPath $_.FullName -Force
+                            Write-Line ("        removed the old startup shortcut {0}" -f $_.Name) DarkGray
+                        }
+                    }
+                    $sc = $shell.CreateShortcut($lnk)
+                    $sc.TargetPath = $exe
+                    $sc.WorkingDirectory = $dir
+                    $sc.IconLocation = "$exe,0"
+                    $sc.Description = 'DesktopInfo - system information on the desktop'
+                    $sc.Save()
+                } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+                Write-Line ("  OK      Startup     {0}" -f $lnk) Green
+            } catch {
+                Write-Status ''; Write-Host "`r" -NoNewline
+                Write-Line ("  FAILED: {0}" -f $_.Exception.Message) Red
+                Write-Line
+                return
+            } finally {
+                if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+        } elseif (-not $have) {
+            Write-Line '  Nothing installed.' DarkGray; Write-Line; return
+        } else {
+            Write-Line '  Not reinstalled.' DarkGray
+        }
+
+        Repair-DesktopInfoWindowsName
+        Set-DesktopInfoWidth
+
+        if ($go) {
+            # Start it now for this account, through Explorer so it isn't elevated like wu.
+            try { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$exe`"" }
+            catch { try { Start-Process -FilePath $exe -WorkingDirectory $dir } catch {} }
+            Write-Line
+            Write-Line '  DesktopInfo is running now and starts for every user when they sign in.' White
+        }
+        Write-Line
+    }
+
     # ================================================================ EXTRAS
     # Options 4, 5, 18 and 19 run a one-line installer (irm <url> | iex) inside this PowerShell instead
     # of a new process. Microsoft Defender blocks a new powershell.exe whose command line is
@@ -3218,6 +3487,7 @@ public static class WuSrApi {
         'System Information'
         'VMware Tools Installer & Updater'
         'Install OLED Theme for Windows 11 (Windhawk)'
+        'Install DesktopInfo (all users / startup)'
     )
     while ($true) {
         $w = Get-ConsoleWidth
@@ -3269,6 +3539,7 @@ public static class WuSrApi {
         elseif ($choice -eq '17') { Show-SystemInfo }
         elseif ($choice -eq '18') { Invoke-Remote 'VMware Tools Installer & Updater' 'https://andrewpayne68.github.io/vmtools' }
         elseif ($choice -eq '19') { Invoke-Remote 'Install OLED Theme for Windows 11 (Windhawk)' 'https://andrewpayne68.github.io/theme' }
+        elseif ($choice -eq '20') { Install-DesktopInfo }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
@@ -3300,7 +3571,7 @@ public static class WuSrApi {
             Write-Line '  Not restarted.' DarkGray
             Write-Line
         }
-        else { Write-Line '  Please enter a number from 1 to 19, r or q.' Yellow; Write-Line; continue }
+        else { Write-Line '  Please enter a number from 1 to 20, r or q.' Yellow; Write-Line; continue }
         Write-Line ('  ' + ('=' * ((Get-ConsoleWidth) - 4))) DarkGray
         Write-Line
     }

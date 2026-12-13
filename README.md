@@ -182,6 +182,16 @@ Runs [vmtools](https://github.com/andrewpayne68/vmtools) (the same as `irm https
 
 Runs the [OLED Black Windows Theme](https://github.com/andrewpayne68/theme) installer (the same as `irm https://andrewpayne68.github.io/theme | iex`) inside wu's own PowerShell, like options 4, 5 and 18. It asks before changing anything, then turns on dark mode, turns off Windows transparency effects, removes TranslucentTB if it's installed, installs Windhawk (via winget) with six styling mods and their saved settings, and restarts Windows Explorer to apply the theme. The saved mods are for x64 Windows only. To remove the theme later, run `irm https://andrewpayne68.github.io/theme/uninstall | iex`.
 
+## 20. Install DesktopInfo (all users / startup)
+
+Installs [DesktopInfo](https://www.glenn.delahoy.com/desktopinfo/) 3.1.0 by Glenn Delahoy (freeware), with a ready-made `desktopinfo.ini`, into `C:\DesktopInfo`. It also puts a `DesktopInfo.lnk` shortcut in the all-users Startup folder (`shell:common startup`), so DesktopInfo starts for everyone who signs in.
+
+- **Where the files come from:** the [desktopinfo](desktopinfo) folder of this repo. The exe and its two DLLs are checked against fixed SHA256 hashes, and the exe must also carry Glenn Delahoy's valid signature.
+- **ARM64:** the x64 build also runs on ARM64 Windows.
+- **If it's already installed:** wu offers to reinstall it. The existing `desktopinfo.ini` is saved first as `desktopinfo.ini.bak-<date>`, and any other startup shortcut to DesktopInfo is removed so it doesn't start twice.
+- **Wrong Windows name on Windows 11:** Windows 11 still reports itself as "Windows 10 Pro" in the registry (`ProductName`), so DesktopInfo shows Windows 10. On Windows 11, wu offers to fix this in the ini. It comments out the registry line and sets the right name, for example `set productname = Windows 11 Pro`. It does this check even if you don't reinstall.
+- **Width on 4K screens:** DesktopInfo 3.1 scales its fonts on high-DPI screens but not its width, so text can be cut off. wu shows the current `width=` from the ini and the display scaling (with a suggested width), and asks for a new width. Press Enter to keep the current one. DesktopInfo notices the change to the ini and reloads by itself.
+
 ## r. Reboot
 
 `r` sits next to `q` (Quit) below the numbered options. It asks **Are you sure? (y/N)**, then restarts Windows straight away with `Restart-Computer -Force`. Anything except `y` cancels. `-Force` restarts even when someone else is signed in or an app won't close, so anyone signed in is signed out and unsaved work is lost.
