@@ -2030,13 +2030,14 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
     }
 
     # ================================================================ 12. INSTALL ZED EDITOR
-    # Installs (or updates) the Zed editor with winget, then gives it Andy's theme: GitHub Dark Default
-    # when Windows is in dark mode and One Light in light mode ("mode": "system"). The theme is the
-    # github-dark-default extension's theme file, kept in the zed folder of the wu repo and copied to
-    # %APPDATA%\Zed\themes, where Zed loads user themes from. Zed's settings are per account, so the
-    # theme goes to the account running wu. Zed notices both files change and applies the theme live.
-    $zedThemeUrl  = 'https://andrewpayne68.github.io/wu/zed/github-dark-default.json'
-    $zedThemeName = 'GitHub Dark Default'
+    # Installs (or updates) the Zed editor with winget, then gives it Andy's theme: OLED CGA when Windows
+    # is in dark mode and One Light in light mode ("mode": "system"). OLED CGA is wu's own theme: pure
+    # black everywhere with the CGA colours of Andy's Windows Terminal (option 4). It's kept in the zed
+    # folder of the wu repo and copied to %APPDATA%\Zed\themes, where Zed loads user themes from. Zed's
+    # settings are per account, so the theme goes to the account running wu. Zed applies it live.
+    $zedThemeUrl  = 'https://andrewpayne68.github.io/wu/zed/oled-cga.json'
+    $zedThemeFile = 'oled-cga.json'
+    $zedThemeName = 'OLED CGA'
     $zedLightName = 'One Light'
     function Get-ZedInstall {
         $keys = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -2053,24 +2054,19 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         $zdir = Join-Path $env:APPDATA 'Zed'
         $settings = Join-Path $zdir 'settings.json'
         try {
-            # 1. The theme file, unless the github-dark-default extension already supplies it.
-            $ext = Join-Path $env:LOCALAPPDATA 'Zed\extensions\installed\github-dark-default'
-            if (Test-Path -LiteralPath $ext) {
-                Write-Line ("  Theme       {0} is already there (extension)" -f $zedThemeName) DarkGray
-            } else {
-                $themes = Join-Path $zdir 'themes'
-                $null = New-Item -ItemType Directory -Path $themes -Force
-                $tmp = Join-Path $env:TEMP 'wu-zed-theme.json'
-                $wc = New-Object Net.WebClient; $wc.Headers['User-Agent'] = 'wu'
-                try { $wc.DownloadFile($zedThemeUrl, $tmp) } finally { $wc.Dispose() }
-                # Only put it in place if it really is the theme (not an error page).
-                $json = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
-                if (-not ($json.themes | Where-Object { $_.name -eq $zedThemeName })) { throw "the downloaded theme file has no '$zedThemeName' theme" }
-                Move-Item -LiteralPath $tmp -Destination (Join-Path $themes 'github-dark-default.json') -Force
-                Write-Line ("  Theme       {0} added to {1}" -f $zedThemeName, $themes) Green
-            }
+            # 1. The theme file (always the latest from the repo, so changes to the theme reach every PC).
+            $themes = Join-Path $zdir 'themes'
+            $null = New-Item -ItemType Directory -Path $themes -Force
+            $tmp = Join-Path $env:TEMP 'wu-zed-theme.json'
+            $wc = New-Object Net.WebClient; $wc.Headers['User-Agent'] = 'wu'
+            try { $wc.DownloadFile($zedThemeUrl, $tmp) } finally { $wc.Dispose() }
+            # Only put it in place if it really is the theme (not an error page).
+            $json = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
+            if (-not ($json.themes | Where-Object { $_.name -eq $zedThemeName })) { throw "the downloaded theme file has no '$zedThemeName' theme" }
+            Move-Item -LiteralPath $tmp -Destination (Join-Path $themes $zedThemeFile) -Force
+            Write-Line ("  Theme       {0} added to {1}" -f $zedThemeName, $themes) Green
 
-            # 2. settings.json: "theme": { "mode": "system", "light": "One Light", "dark": "GitHub Dark Default" }
+            # 2. settings.json: "theme": { "mode": "system", "light": "One Light", "dark": "OLED CGA" }
             $want = [pscustomobject][ordered]@{ mode = 'system'; light = $zedLightName; dark = $zedThemeName }
             $raw = if (Test-Path -LiteralPath $settings) { [IO.File]::ReadAllText($settings) } else { '' }
             # Zed's settings allow // comments and trailing commas, which ConvertFrom-Json doesn't.
