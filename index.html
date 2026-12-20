@@ -8,7 +8,7 @@
         4) OhMyPosh Terminal Setup and Theme   5) Chris Titus Windows Utility
         6) Repair Windows   7) Clean Up Disk Space   8) Update History
         9) Install PDFcraft (all users / update check off)   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
-        12) Install Zed Editor   13) Enable SSH to this Computer
+        12) Install Zed Editor with OLED Theme   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) System Information
         18) VMware Tools Installer & Updater   19) Install OLED Theme for Windows 11 (Windhawk)
@@ -3629,7 +3629,7 @@ public static class WuSrApi {
         'Install PDFcraft (all users / update check off)'
         'Install Store and Winget (LTSC/Server)'
         'Apply Windows Tweaks'
-        'Install Zed Editor'
+        'Install Zed Editor with OLED Theme'
         'Enable SSH to this Computer'
         'Enable RDP Connections to this Computer'
         'Debloat Microsoft Edge'
