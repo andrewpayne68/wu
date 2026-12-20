@@ -6,7 +6,7 @@ irm https://andrewpayne68.github.io/wu | iex
 
 It elevates itself if needed (UAC prompt, then continues in an admin Windows Terminal tab) and shows a menu:
 
-![The WINDOWS CLI MENU in Windows Terminal on Windows 11 Pro: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft (all users / update check off), 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 VMware Tools Installer & Updater, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 System Information, 18 Install Zed Editor with OLED Theme, 19 Install OLED Theme for Windows 11 (Windhawk), 20 Install DesktopInfo (all users / startup), r Reboot, q Quit](menu.png)
+![The WINDOWS CLI MENU in Windows Terminal on Windows 11 Pro: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 System Information, 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 VMware Tools Installer & Updater, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 Install PDFcraft (all users / update check off), 18 Install Zed Editor with OLED Theme, 19 Install OLED Theme for Windows 11 (Windhawk), 20 Install DesktopInfo (all users / startup), r Reboot, q Quit](menu.png)
 
 After each one finishes you're back at the menu.
 
@@ -77,9 +77,31 @@ Read-only, no changes:
 - **Apps installed or updated** in the last 30 days, from Windows' installed-apps list (this includes winget upgrades; winget keeps no history of its own).
 - **Store apps installed or updated** in the last 30 days.
 
-## 9. Install PDFcraft (all users / update check off)
+## 9. System Information
 
-Installs the latest PDFcraft from its [GitHub releases](https://github.com/storytold/pdfcraft/releases/latest), because winget only offers an old version. It shows the installed and latest versions, then downloads the MSI for your PC (x64 or ARM64) with a progress bar, checks it against the release's `SHA256SUMS.txt`, and installs it with Windows Installer's own progress bar (`msiexec /passive`). It upgrades an older copy, including one installed by winget, and says so if you're already up to date. A copy installed only for your account is updated in place; anything else (a copy installed for everyone, as 0.22 and earlier were, or a new install) is installed for everyone on the PC (`ALLUSERS=1`). If the install fails, it shows the installer's reason and keeps its log in `%TEMP%\wu-pdfcraft-install.log`. It also turns off PDFcraft's update check at start (`update_check_at_start = false` in `%APPDATA%\PdfCraft\config.toml`, the same as the setting in Preferences), so the app doesn't ask about updates when it opens. Help ▸ Check for updates still works.
+A one-screen summary of the PC, which is also copied to the clipboard so you can paste it into a ticket or a message:
+
+```
+Hostname:       PC-NAME
+IP Address:     192.168.2.52
+Edition:        Windows 11 Professional
+Version:        25H2
+Build:          26200
+Locale:         en-GB
+Installed:      21/11/2026
+Last Boot:      05/12/2026 08:14:02
+Uptime:         0d 10h 3m 12s
+Last WU:        03/12/2026
+CPU:            ...
+CPU Cores:      8
+RAM:            32 GB
+GPU:            ...
+GPU Memory:     8 GB
+C Drive Size:   952.89 GB
+C Drive Free:   412.33 GB
+```
+
+The edition name includes the Server year (2019, 2022 or 2025), and LTSC IoT is labelled as LTSC. GPU Memory comes from the graphics driver, because Windows' usual figure tops out at 4 GB. Integrated or virtual graphics show as "Shared Memory".
 
 ## 10. Install Store and Winget (LTSC/Server)
 
@@ -142,31 +164,9 @@ It asks first and saves an undo file to your Documents folder before changing an
 
 Puts a **Terminal (Admin)** shortcut on your desktop and in your Start menu. It opens Windows Terminal as administrator: double-click it and say Yes to the UAC prompt. It has Terminal's own icon. To pin it to the taskbar, search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar. Running option 16 again just replaces the shortcuts.
 
-## 17. System Information
+## 17. Install PDFcraft (all users / update check off)
 
-A one-screen summary of the PC, which is also copied to the clipboard so you can paste it into a ticket or a message:
-
-```
-Hostname:       PC-NAME
-IP Address:     192.168.2.52
-Edition:        Windows 11 Professional
-Version:        25H2
-Build:          26200
-Locale:         en-GB
-Installed:      21/11/2026
-Last Boot:      05/12/2026 08:14:02
-Uptime:         0d 10h 3m 12s
-Last WU:        03/12/2026
-CPU:            ...
-CPU Cores:      8
-RAM:            32 GB
-GPU:            ...
-GPU Memory:     8 GB
-C Drive Size:   952.89 GB
-C Drive Free:   412.33 GB
-```
-
-The edition name includes the Server year (2019, 2022 or 2025), and LTSC IoT is labelled as LTSC. GPU Memory comes from the graphics driver, because Windows' usual figure tops out at 4 GB. Integrated or virtual graphics show as "Shared Memory".
+Installs the latest PDFcraft from its [GitHub releases](https://github.com/storytold/pdfcraft/releases/latest), because winget only offers an old version. It shows the installed and latest versions, then downloads the MSI for your PC (x64 or ARM64) with a progress bar, checks it against the release's `SHA256SUMS.txt`, and installs it with Windows Installer's own progress bar (`msiexec /passive`). It upgrades an older copy, including one installed by winget, and says so if you're already up to date. A copy installed only for your account is updated in place; anything else (a copy installed for everyone, as 0.22 and earlier were, or a new install) is installed for everyone on the PC (`ALLUSERS=1`). If the install fails, it shows the installer's reason and keeps its log in `%TEMP%\wu-pdfcraft-install.log`. It also turns off PDFcraft's update check at start (`update_check_at_start = false` in `%APPDATA%\PdfCraft\config.toml`, the same as the setting in Preferences), so the app doesn't ask about updates when it opens. Help ▸ Check for updates still works.
 
 ## 18. Install Zed Editor with OLED Theme
 

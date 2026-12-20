@@ -7,10 +7,10 @@
         1) Windows Update CLI   2) Winget Update CLI   3) Store Update CLI
         4) OhMyPosh Terminal Setup and Theme   5) Chris Titus Windows Utility
         6) Repair Windows   7) Clean Up Disk Space   8) Update History
-        9) Install PDFcraft (all users / update check off)   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
+        9) System Information   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
         12) VMware Tools Installer & Updater   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
-        16) Terminal (Admin) Shortcut   17) System Information
+        16) Terminal (Admin) Shortcut   17) Install PDFcraft (all users / update check off)
         18) Install Zed Editor with OLED Theme   19) Install OLED Theme for Windows 11 (Windhawk)
         20) Install DesktopInfo (all users / startup)
         r) Reboot   q) Quit
@@ -648,7 +648,7 @@ namespace WuCli {
     }   # end Invoke-WindowsUpdatePart
 
     # ================================================================ WINGET
-    # winget exit codes, shared by option 2 (upgrades) and option 9 (install PDFcraft).
+    # winget exit codes, shared by option 2 (upgrades) and option 17 (install PDFcraft).
     $wgText = @{
         '8A15002B' = 'no applicable upgrade for this system'
         '8A150014' = 'package not found'
@@ -1751,7 +1751,7 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         Write-Line
     }
 
-    # ================================================================ 17. SYSTEM INFORMATION
+    # ================================================================ 9. SYSTEM INFORMATION
     # Andy's system information batch file, done natively: the same fields, labels, date
     # formats and edition naming, then copied to the clipboard. All in this process rather
     # than one powershell.exe per value, so it's quick.
@@ -3025,7 +3025,7 @@ public static class WuSrApi {
         Write-Line
     }
 
-    # ================================================================ 9. INSTALL PDFCRAFT
+    # ================================================================ 17. INSTALL PDFCRAFT
     # winget only offers an old PDFcraft (0.19.0), so this installs the latest MSI from the
     # GitHub releases (github.com/storytold/pdfcraft) instead: x64 or ARM64 to match the PC,
     # checked against the release's SHA256SUMS.txt. It upgrades an older copy, including one
@@ -3052,7 +3052,7 @@ public static class WuSrApi {
             if (-not (Test-Path -LiteralPath $file)) {
                 # An older (0.22) profile is only imported when config.toml is missing, so don't create one in its way.
                 if (Test-Path -LiteralPath (Join-Path $dir 'data\app.ron')) {
-                    Write-Line '  Update check: left on - open PDFcraft once to bring over your old settings, then run 9 again.' Yellow
+                    Write-Line '  Update check: left on - open PDFcraft once to bring over your old settings, then run 17 again.' Yellow
                     return
                 }
                 $null = New-Item -ItemType Directory -Path $dir -Force
@@ -3626,7 +3626,7 @@ public static class WuSrApi {
         'Repair Windows'
         'Clean Up Disk Space'
         'Update History'
-        'Install PDFcraft (all users / update check off)'
+        'System Information'
         'Install Store and Winget (LTSC/Server)'
         'Apply Windows Tweaks'
         'VMware Tools Installer & Updater'
@@ -3634,7 +3634,7 @@ public static class WuSrApi {
         'Enable RDP Connections to this Computer'
         'Debloat Microsoft Edge'
         'Terminal (Admin) Shortcut'
-        'System Information'
+        'Install PDFcraft (all users / update check off)'
         'Install Zed Editor with OLED Theme'
         'Install OLED Theme for Windows 11 (Windhawk)'
         'Install DesktopInfo (all users / startup)'
@@ -3678,7 +3678,7 @@ public static class WuSrApi {
         elseif ($choice -eq '6') { Invoke-RepairPart }
         elseif ($choice -eq '7') { Invoke-CleanupPart }
         elseif ($choice -eq '8') { Invoke-HistoryPart }
-        elseif ($choice -eq '9') { Install-PdfCraft }
+        elseif ($choice -eq '9') { Show-SystemInfo }
         elseif ($choice -eq '10') { Invoke-AppInstallerPart }
         elseif ($choice -eq '11') { Invoke-TweaksPart }
         elseif ($choice -eq '18') { Install-ZedEditor }
@@ -3686,7 +3686,7 @@ public static class WuSrApi {
         elseif ($choice -eq '14') { Enable-RdpServer }
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
         elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
-        elseif ($choice -eq '17') { Show-SystemInfo }
+        elseif ($choice -eq '17') { Install-PdfCraft }
         elseif ($choice -eq '12') { Invoke-Remote 'VMware Tools Installer & Updater' 'https://andrewpayne68.github.io/vmtools' }
         elseif ($choice -eq '19') { Invoke-Remote 'Install OLED Theme for Windows 11 (Windhawk)' 'https://andrewpayne68.github.io/theme' }
         elseif ($choice -eq '20') { Install-DesktopInfo }
