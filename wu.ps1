@@ -8,10 +8,10 @@
         4) OhMyPosh Terminal Setup and Theme   5) Chris Titus Windows Utility
         6) Repair Windows   7) Clean Up Disk Space   8) Update History
         9) Install PDFcraft (all users / update check off)   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
-        12) Install Zed Editor with OLED Theme   13) Enable SSH to this Computer
+        12) VMware Tools Installer & Updater   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) System Information
-        18) VMware Tools Installer & Updater   19) Install OLED Theme for Windows 11 (Windhawk)
+        18) Install Zed Editor with OLED Theme   19) Install OLED Theme for Windows 11 (Windhawk)
         20) Install DesktopInfo (all users / startup)
         r) Reboot   q) Quit
 
@@ -2029,7 +2029,7 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         if ($dismText.ContainsKey($hex)) { "0x$hex ($($dismText[$hex]))" } else { "0x$hex" }
     }
 
-    # ================================================================ 12. INSTALL ZED EDITOR
+    # ================================================================ 18. INSTALL ZED EDITOR
     # Installs (or updates) the Zed editor with winget, then gives it Andy's theme: OLED CGA when Windows
     # is in dark mode and One Light in light mode ("mode": "system"). OLED CGA is wu's own theme: pure
     # black everywhere with the CGA colours of Andy's Windows Terminal (option 4). It's kept in the zed
@@ -3533,7 +3533,7 @@ public static class WuSrApi {
     }
 
     # ================================================================ EXTRAS
-    # Options 4, 5, 18 and 19 run a one-line installer (irm <url> | iex) inside this PowerShell instead
+    # Options 4, 5, 12 and 19 run a one-line installer (irm <url> | iex) inside this PowerShell instead
     # of a new process. Microsoft Defender blocks a new powershell.exe whose command line is
     # "-ExecutionPolicy Bypass -Command irm <url> | iex" as a download-and-run trojan, whatever the
     # script is. The script runs in its own child scope, so it can't disturb the menu, then comes back.
@@ -3629,13 +3629,13 @@ public static class WuSrApi {
         'Install PDFcraft (all users / update check off)'
         'Install Store and Winget (LTSC/Server)'
         'Apply Windows Tweaks'
-        'Install Zed Editor with OLED Theme'
+        'VMware Tools Installer & Updater'
         'Enable SSH to this Computer'
         'Enable RDP Connections to this Computer'
         'Debloat Microsoft Edge'
         'Terminal (Admin) Shortcut'
         'System Information'
-        'VMware Tools Installer & Updater'
+        'Install Zed Editor with OLED Theme'
         'Install OLED Theme for Windows 11 (Windhawk)'
         'Install DesktopInfo (all users / startup)'
     )
@@ -3681,13 +3681,13 @@ public static class WuSrApi {
         elseif ($choice -eq '9') { Install-PdfCraft }
         elseif ($choice -eq '10') { Invoke-AppInstallerPart }
         elseif ($choice -eq '11') { Invoke-TweaksPart }
-        elseif ($choice -eq '12') { Install-ZedEditor }
+        elseif ($choice -eq '18') { Install-ZedEditor }
         elseif ($choice -eq '13') { Enable-SshServer }
         elseif ($choice -eq '14') { Enable-RdpServer }
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }
         elseif ($choice -eq '16') { Install-AdminTerminalShortcut }
         elseif ($choice -eq '17') { Show-SystemInfo }
-        elseif ($choice -eq '18') { Invoke-Remote 'VMware Tools Installer & Updater' 'https://andrewpayne68.github.io/vmtools' }
+        elseif ($choice -eq '12') { Invoke-Remote 'VMware Tools Installer & Updater' 'https://andrewpayne68.github.io/vmtools' }
         elseif ($choice -eq '19') { Invoke-Remote 'Install OLED Theme for Windows 11 (Windhawk)' 'https://andrewpayne68.github.io/theme' }
         elseif ($choice -eq '20') { Install-DesktopInfo }
         elseif ($choice -eq 'y') {

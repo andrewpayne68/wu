@@ -6,7 +6,7 @@ irm https://andrewpayne68.github.io/wu | iex
 
 It elevates itself if needed (UAC prompt, then continues in an admin Windows Terminal tab) and shows a menu:
 
-![The WINDOWS CLI MENU in Windows Terminal on Windows 11 Pro: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft (all users / update check off), 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Install Zed Editor with OLED Theme, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 System Information, 18 VMware Tools Installer & Updater, 19 Install OLED Theme for Windows 11 (Windhawk), 20 Install DesktopInfo (all users / startup), r Reboot, q Quit](menu.png)
+![The WINDOWS CLI MENU in Windows Terminal on Windows 11 Pro: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft (all users / update check off), 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 VMware Tools Installer & Updater, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 System Information, 18 Install Zed Editor with OLED Theme, 19 Install OLED Theme for Windows 11 (Windhawk), 20 Install DesktopInfo (all users / startup), r Reboot, q Quit](menu.png)
 
 After each one finishes you're back at the menu.
 
@@ -15,7 +15,7 @@ After each one finishes you're back at the menu.
 - **4** runs the [Windows Terminal + Oh My Posh installer](https://github.com/andrewpayne68/windows-terminal-ohmyposh): `irm https://raw.githubusercontent.com/andrewpayne68/windows-terminal-ohmyposh/main/install.ps1 | iex`. If winget isn't installed (or doesn't run), it first offers option 10 to install it. It then sets Windows Terminal's default color scheme to **CGA** (the same as Settings > Color schemes > CGA > Set as default)
 - **5** runs [Chris Titus Tech's Windows Utility](https://github.com/ChrisTitusTech/winutil): `irm christitus.com/win | iex`. WinUtil opens its own window; close it to return to the menu.
 
-Options 4, 5, 18 and 19 run their script inside wu's own PowerShell rather than a new process, because Microsoft Defender blocks a new `powershell.exe` whose command line downloads and runs a script.
+Options 4, 5, 12 and 19 run their script inside wu's own PowerShell rather than a new process, because Microsoft Defender blocks a new `powershell.exe` whose command line downloads and runs a script.
 
 Both run in their own Windows PowerShell 5.1 process in the same window, so they can't interfere with the menu.
 
@@ -101,11 +101,9 @@ Andy's recommended customisations, for your user account. It lists them and asks
 
 Before changing anything it saves an undo file to your Documents folder (`wu-tweaks-undo-<date>.reg`); double-click it to put every value back as it was. It also makes a restore point. It then offers to restart File Explorer so the changes show; sign out and back in for every visual effect to apply.
 
-## 12. Install Zed Editor with OLED Theme
+## 12. VMware Tools Installer & Updater
 
-Installs the [Zed](https://zed.dev) code editor with winget (`ZedIndustries.Zed`), or offers to update it if it's already installed. If winget is missing, it offers option 10 first.
-
-It then gives Zed the **OLED CGA** theme in dark mode and **One Light** in light mode, following Windows. OLED CGA is wu's own theme, in the [zed](zed) folder of this repo. It's pure black everywhere (editor, panels, tabs, status bar and Zed's terminal), so OLED pixels switch off, with the CGA colours of the Windows Terminal scheme that option 4 sets: bright white text, keywords in bright blue, strings in green, numbers in yellow, functions in cyan, types in magenta and comments in grey. Zed's terminal uses the exact CGA palette. The theme file is copied to `%APPDATA%\Zed\themes`, and `settings.json` gets `"theme": { "mode": "system", "light": "One Light", "dark": "OLED CGA" }`. Your other settings are kept, and the old file is saved as `settings.json.bak-<date>` first. Zed's settings are per account, so the theme is set for the account running wu. To change it later in Zed, press ctrl-k ctrl-t.
+Runs [vmtools](https://github.com/andrewpayne68/vmtools) (the same as `irm https://andrewpayne68.github.io/vmtools | iex`) inside wu's own PowerShell. Like options 4 and 5 it doesn't start a new PowerShell process: Microsoft Defender blocks a new `powershell.exe` whose command line downloads and runs a script as a "Trojan", whatever the script is. In a Windows VM on VMware ESXi / vSphere, Workstation, Fusion or Player, it works out which VMware Tools suits that Windows and VMware product, then downloads it from packages.vmware.com and installs or updates it with a progress bar, a signature check and a restart prompt. Its own menu also offers a specific version, download only (installer or ISO), a prerequisites check and uninstall. Press `q` there to come back to this menu.
 
 ## 13. Enable SSH to this Computer
 
@@ -170,13 +168,15 @@ C Drive Free:   412.33 GB
 
 The edition name includes the Server year (2019, 2022 or 2025), and LTSC IoT is labelled as LTSC. GPU Memory comes from the graphics driver, because Windows' usual figure tops out at 4 GB. Integrated or virtual graphics show as "Shared Memory".
 
-## 18. VMware Tools Installer & Updater
+## 18. Install Zed Editor with OLED Theme
 
-Runs [vmtools](https://github.com/andrewpayne68/vmtools) (the same as `irm https://andrewpayne68.github.io/vmtools | iex`) inside wu's own PowerShell. Like options 4 and 5 it doesn't start a new PowerShell process: Microsoft Defender blocks a new `powershell.exe` whose command line downloads and runs a script as a "Trojan", whatever the script is. In a Windows VM on VMware ESXi / vSphere, Workstation, Fusion or Player, it works out which VMware Tools suits that Windows and VMware product, then downloads it from packages.vmware.com and installs or updates it with a progress bar, a signature check and a restart prompt. Its own menu also offers a specific version, download only (installer or ISO), a prerequisites check and uninstall. Press `q` there to come back to this menu.
+Installs the [Zed](https://zed.dev) code editor with winget (`ZedIndustries.Zed`), or offers to update it if it's already installed. If winget is missing, it offers option 10 first.
+
+It then gives Zed the **OLED CGA** theme in dark mode and **One Light** in light mode, following Windows. OLED CGA is wu's own theme, in the [zed](zed) folder of this repo. It's pure black everywhere (editor, panels, tabs, status bar and Zed's terminal), so OLED pixels switch off, with the CGA colours of the Windows Terminal scheme that option 4 sets: bright white text, keywords in bright blue, strings in green, numbers in yellow, functions in cyan, types in magenta and comments in grey. Zed's terminal uses the exact CGA palette. The theme file is copied to `%APPDATA%\Zed\themes`, and `settings.json` gets `"theme": { "mode": "system", "light": "One Light", "dark": "OLED CGA" }`. Your other settings are kept, and the old file is saved as `settings.json.bak-<date>` first. Zed's settings are per account, so the theme is set for the account running wu. To change it later in Zed, press ctrl-k ctrl-t.
 
 ## 19. Install OLED Theme for Windows 11 (Windhawk)
 
-Runs the [OLED Black Windows Theme](https://github.com/andrewpayne68/theme) installer (the same as `irm https://andrewpayne68.github.io/theme | iex`) inside wu's own PowerShell, like options 4, 5 and 18. It asks before changing anything, then turns on dark mode, turns off Windows transparency effects, removes TranslucentTB if it's installed, installs Windhawk (via winget) with six styling mods and their saved settings, and restarts Windows Explorer to apply the theme. The saved mods are for x64 Windows only. To remove the theme later, run `irm https://andrewpayne68.github.io/theme/uninstall | iex`.
+Runs the [OLED Black Windows Theme](https://github.com/andrewpayne68/theme) installer (the same as `irm https://andrewpayne68.github.io/theme | iex`) inside wu's own PowerShell, like options 4, 5 and 12. It asks before changing anything, then turns on dark mode, turns off Windows transparency effects, removes TranslucentTB if it's installed, installs Windhawk (via winget) with six styling mods and their saved settings, and restarts Windows Explorer to apply the theme. The saved mods are for x64 Windows only. To remove the theme later, run `irm https://andrewpayne68.github.io/theme/uninstall | iex`.
 
 ## 20. Install DesktopInfo (all users / startup)
 
