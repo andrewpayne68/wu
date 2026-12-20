@@ -8,7 +8,7 @@
         4) OhMyPosh Terminal Setup and Theme   5) Chris Titus Windows Utility
         6) Repair Windows   7) Clean Up Disk Space   8) Update History
         9) Install PDFcraft (all users / update check off)   10) Install Store and Winget (LTSC/Server)   11) Apply Windows Tweaks
-        12) Add 'wu' Command (then just type wu)   13) Enable SSH to this Computer
+        12) Install Zed Editor   13) Enable SSH to this Computer
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) System Information
         18) VMware Tools Installer & Updater   19) Install OLED Theme for Windows 11 (Windhawk)
@@ -2029,53 +2029,142 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
         if ($dismText.ContainsKey($hex)) { "0x$hex ($($dismText[$hex]))" } else { "0x$hex" }
     }
 
-    # ================================================================ 12. wu COMMAND
-    # Adds a "wu" function to your PowerShell 7 and Windows PowerShell profiles, so typing wu
-    # opens this menu (and wu -Winget, wu -ListOnly etc. pass their options through).
-    # The block sits between marker lines, so running this again replaces it instead of adding another.
-    $wuUrl = 'https://andrewpayne68.github.io/wu'
-    function Install-WuCommand([string]$Documents = [Environment]::GetFolderPath('MyDocuments')) {
-        Write-Heading "ADD THE 'wu' COMMAND"
-        $begin = '# >>> wu command (added by wu option 12) >>>'
-        $end   = '# <<< wu command <<<'
-        $block = @(
-            $begin
-            'function wu { & ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing ''' + $wuUrl + '''))) @args }'
-            $end
-        ) -join "`r`n"
-        $profiles = @(
-            @{ Name = 'PowerShell 7';       Path = Join-Path $Documents 'PowerShell\Microsoft.PowerShell_profile.ps1' }
-            @{ Name = 'Windows PowerShell'; Path = Join-Path $Documents 'WindowsPowerShell\Microsoft.PowerShell_profile.ps1' }
-        )
-        foreach ($p in $profiles) {
-            try {
-                $old = if (Test-Path -LiteralPath $p.Path) { [IO.File]::ReadAllText($p.Path) } else { '' }
-                $pattern = '(?s)' + [regex]::Escape($begin) + '.*?' + [regex]::Escape($end)
-                if ($old -match $pattern) {
-                    if ($Matches[0] -eq $block) { Write-Line ("  {0,-20} already has it" -f $p.Name) Green; continue }
-                    $new = [regex]::Replace($old, $pattern, { param($m) $block })
-                } else {
-                    $new = if ($old.Trim()) { $old.TrimEnd() + "`r`n`r`n" + $block + "`r`n" } else { $block + "`r`n" }
-                }
-                New-Item -ItemType Directory -Force (Split-Path $p.Path) | Out-Null
-                if ($old) { Copy-Item -LiteralPath $p.Path ($p.Path + '.bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) -Force }
-                # UTF-8 with BOM, which both PowerShell versions read correctly.
-                [IO.File]::WriteAllText($p.Path, $new, (New-Object Text.UTF8Encoding $true))
-                Write-Line ("  {0,-20} added to {1}" -f $p.Name, $p.Path) Green
-            } catch {
-                Write-Line ("  {0,-20} couldn't update {1}: {2}" -f $p.Name, $p.Path, $_.Exception.Message) Red
+    # ================================================================ 12. INSTALL ZED EDITOR
+    # Installs (or updates) the Zed editor with winget, then gives it Andy's theme: GitHub Dark Default
+    # when Windows is in dark mode and One Light in light mode ("mode": "system"). The theme is the
+    # github-dark-default extension's theme file, kept in the zed folder of the wu repo and copied to
+    # %APPDATA%\Zed\themes, where Zed loads user themes from. Zed's settings are per account, so the
+    # theme goes to the account running wu. Zed notices both files change and applies the theme live.
+    $zedThemeUrl  = 'https://andrewpayne68.github.io/wu/zed/github-dark-default.json'
+    $zedThemeName = 'GitHub Dark Default'
+    $zedLightName = 'One Light'
+    function Get-ZedInstall {
+        $keys = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        $found = foreach ($k in $keys) {
+            Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { "$($_.DisplayName)" -match '^Zed\b' -and $_.DisplayVersion }
+        }
+        $found | Sort-Object { try { [version]("$($_.DisplayVersion)" -replace '[^\d\.].*$', '') } catch { [version]'0.0' } } -Descending |
+            Select-Object -First 1 | ForEach-Object { [pscustomobject]@{ Version = "$($_.DisplayVersion)"; Location = "$($_.InstallLocation)" } }
+    }
+
+    function Set-ZedTheme {
+        $zdir = Join-Path $env:APPDATA 'Zed'
+        $settings = Join-Path $zdir 'settings.json'
+        try {
+            # 1. The theme file, unless the github-dark-default extension already supplies it.
+            $ext = Join-Path $env:LOCALAPPDATA 'Zed\extensions\installed\github-dark-default'
+            if (Test-Path -LiteralPath $ext) {
+                Write-Line ("  Theme       {0} is already there (extension)" -f $zedThemeName) DarkGray
+            } else {
+                $themes = Join-Path $zdir 'themes'
+                $null = New-Item -ItemType Directory -Path $themes -Force
+                $tmp = Join-Path $env:TEMP 'wu-zed-theme.json'
+                $wc = New-Object Net.WebClient; $wc.Headers['User-Agent'] = 'wu'
+                try { $wc.DownloadFile($zedThemeUrl, $tmp) } finally { $wc.Dispose() }
+                # Only put it in place if it really is the theme (not an error page).
+                $json = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
+                if (-not ($json.themes | Where-Object { $_.name -eq $zedThemeName })) { throw "the downloaded theme file has no '$zedThemeName' theme" }
+                Move-Item -LiteralPath $tmp -Destination (Join-Path $themes 'github-dark-default.json') -Force
+                Write-Line ("  Theme       {0} added to {1}" -f $zedThemeName, $themes) Green
             }
+
+            # 2. settings.json: "theme": { "mode": "system", "light": "One Light", "dark": "GitHub Dark Default" }
+            $want = [pscustomobject][ordered]@{ mode = 'system'; light = $zedLightName; dark = $zedThemeName }
+            $raw = if (Test-Path -LiteralPath $settings) { [IO.File]::ReadAllText($settings) } else { '' }
+            # Zed's settings allow // comments and trailing commas, which ConvertFrom-Json doesn't.
+            $clean = (($raw -split "`r?`n") | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
+            $clean = [regex]::Replace($clean, '(?s)/\*.*?\*/', '')
+            $clean = [regex]::Replace($clean, ',(\s*[}\]])', '$1')
+            if ($clean.Trim()) {
+                try { $cfg = $clean | ConvertFrom-Json -ErrorAction Stop }
+                catch {
+                    Write-Line ("  Settings    couldn't read {0}, so it was left alone." -f $settings) Yellow
+                    Write-Line ("              Set the theme in Zed: ctrl-k ctrl-t, then pick {0}." -f $zedThemeName) DarkGray
+                    return
+                }
+            } else { $cfg = [pscustomobject]@{} }
+            $now = if ($cfg.PSObject.Properties['theme']) { $cfg.theme } else { $null }
+            if ($now -and $now.PSObject.Properties['mode'] -and $now.mode -eq 'system' -and $now.light -eq $zedLightName -and $now.dark -eq $zedThemeName) {
+                Write-Line ("  Settings    already {0} (dark) / {1} (light)" -f $zedThemeName, $zedLightName) Green
+                return
+            }
+            $null = New-Item -ItemType Directory -Path $zdir -Force
+            if ($raw.Trim()) {
+                $bak = $settings + '.bak-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+                Copy-Item -LiteralPath $settings -Destination $bak -Force
+            }
+            $cfg | Add-Member -NotePropertyName theme -NotePropertyValue $want -Force
+            [IO.File]::WriteAllText($settings, ($cfg | ConvertTo-Json -Depth 64), (New-Object Text.UTF8Encoding $false))
+            Write-Line ("  Settings    theme set to {0} (dark) / {1} (light), following Windows" -f $zedThemeName, $zedLightName) Green
+            if ($raw.Trim()) { Write-Line ("              old settings saved as {0}" -f (Split-Path $bak -Leaf)) DarkGray }
+        } catch {
+            Write-Line ("  Theme       couldn't be applied: {0}" -f $_.Exception.Message) Red
+        } finally {
+            Remove-Item -LiteralPath (Join-Path $env:TEMP 'wu-zed-theme.json') -Force -ErrorAction SilentlyContinue
         }
-        # Usable in this window straight away too.
-        Set-Item -Path function:global:wu -Value ([scriptblock]::Create("& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing '$wuUrl'))) @args"))
+    }
+
+    function Install-ZedEditor {
+        Write-Heading 'INSTALL ZED EDITOR'
+        $have = Get-ZedInstall
+        Write-Line ('  {0,-11}' -f 'Installed') White -NoNewline
+        Write-Line $(if ($have) { $have.Version } else { 'not installed' }) Gray
+        Write-Line ('  {0,-11}' -f 'Theme') White -NoNewline
+        Write-Line ("{0} (dark) / {1} (light)" -f $zedThemeName, $zedLightName) Gray
         Write-Line
-        Write-Line '  Type  wu  in any new PowerShell window to open this menu. Options work too:' White
-        Write-Line '  wu -Winget, wu -ListOnly, wu -Store -Install All' DarkGray
-        $pol = try { Get-ExecutionPolicy } catch { 'Unknown' }
-        if ("$pol" -in 'Restricted', 'AllSigned') {
-            Write-Line ("  Note: the execution policy here is {0}, which stops profiles from running." -f $pol) Yellow
-            Write-Line '  To allow your own profile: Set-ExecutionPolicy RemoteSigned -Scope CurrentUser' Yellow
+
+        # winget: on the PATH, or the App Installer alias. None: offer option 10 first, as option 4 does.
+        $wg = Get-Command winget.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
+        if (-not $wg) { $p = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'; if (Test-Path $p) { $wg = $p } }
+        if (-not $wg) {
+            Write-Line "  winget isn't installed - option 10 can install it first:" Yellow
+            Write-Line
+            Invoke-AppInstallerPart
+            $p = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\winget.exe'
+            if (Test-Path $p) { $wg = $p }
         }
+
+        if ($have) {
+            $a = Read-Host '  Zed is already installed. Check for an update with winget? [Y/n]'
+            $go = "$a".Trim() -notmatch '^n'
+        } else {
+            $a = Read-Host '  Install Zed with winget? [Y/n]'
+            $go = "$a".Trim() -notmatch '^n'
+        }
+        Write-Line
+        if ($go -and -not $wg) {
+            Write-Line '  winget still isn''t available, so Zed wasn''t installed.' Red
+            if (-not $have) { Write-Line; return }
+        } elseif ($go) {
+            $verb = if ($have) { 'upgrade' } else { 'install' }
+            $wgArgs = @($verb, '--id', 'ZedIndustries.Zed', '--exact', '--source', 'winget', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+            Write-Line ("  winget {0} ZedIndustries.Zed" -f $verb) White
+            # winget's own progress bar shows in this window.
+            $p = Start-Process -FilePath $wg -ArgumentList $wgArgs -NoNewWindow -PassThru
+            $null = $p.Handle
+            $p.WaitForExit()
+            $code = [int]$p.ExitCode
+            $hex = '{0:X8}' -f $code
+            if ($code -eq 0) {
+                $now = Get-ZedInstall
+                Write-Line ("  Zed {0} {1}" -f $(if ($now) { $now.Version } else { '' }), $(if ($have) { 'is up to date' } else { 'installed' })) Green
+            } elseif ($have -and $hex -in '8A15002B', '8A150011') {
+                Write-Line ("  Zed {0} is already the latest." -f $have.Version) Green
+            } else {
+                Write-Line ("  winget {0} FAILED: {1}" -f $verb, (Format-WingetCode $code)) Red
+                if (-not $have -and -not (Get-ZedInstall)) { Write-Line; return }
+            }
+        } elseif (-not $have) {
+            Write-Line '  Nothing installed.' DarkGray; Write-Line; return
+        }
+        Write-Line
+
+        Set-ZedTheme
+        Write-Line
+        Write-Line '  Open Zed from the Start menu (or type  zed  in a new terminal).' White
+        Write-Line '  To change the theme later in Zed: ctrl-k ctrl-t.' DarkGray
         Write-Line
     }
 
@@ -3544,7 +3633,7 @@ public static class WuSrApi {
         'Install PDFcraft (all users / update check off)'
         'Install Store and Winget (LTSC/Server)'
         'Apply Windows Tweaks'
-        "Add 'wu' Command"
+        'Install Zed Editor'
         'Enable SSH to this Computer'
         'Enable RDP Connections to this Computer'
         'Debloat Microsoft Edge'
@@ -3596,7 +3685,7 @@ public static class WuSrApi {
         elseif ($choice -eq '9') { Install-PdfCraft }
         elseif ($choice -eq '10') { Invoke-AppInstallerPart }
         elseif ($choice -eq '11') { Invoke-TweaksPart }
-        elseif ($choice -eq '12') { Install-WuCommand }
+        elseif ($choice -eq '12') { Install-ZedEditor }
         elseif ($choice -eq '13') { Enable-SshServer }
         elseif ($choice -eq '14') { Enable-RdpServer }
         elseif ($choice -eq '15') { Invoke-EdgeDebloat }

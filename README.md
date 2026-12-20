@@ -6,7 +6,7 @@ irm https://andrewpayne68.github.io/wu | iex
 
 It elevates itself if needed (UAC prompt, then continues in an admin Windows Terminal tab) and shows a menu:
 
-![The WINDOWS CLI MENU in Windows Terminal on Windows 11 IoT Enterprise LTSC: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft (all users / update check off), 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Add 'wu' Command, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 System Information, 18 VMware Tools Installer & Updater, 19 Install OLED Theme for Windows 11 (Windhawk), 20 Install DesktopInfo (all users / startup), r Reboot, q Quit](menu.png)
+![The WINDOWS CLI MENU in Windows Terminal on Windows 11 IoT Enterprise LTSC: 1 Windows Update CLI, 2 Winget Update CLI, 3 Store Update CLI, 4 OhMyPosh Terminal Setup and Theme, 5 Chris Titus Windows Utility, 6 Repair Windows, 7 Clean Up Disk Space, 8 Update History, 9 Install PDFcraft (all users / update check off), 10 Install Store and Winget (LTSC/Server), 11 Apply Windows Tweaks, 12 Install Zed Editor, 13 Enable SSH to this Computer, 14 Enable RDP Connections to this Computer, 15 Debloat Microsoft Edge, 16 Terminal (Admin) Shortcut, 17 System Information, 18 VMware Tools Installer & Updater, 19 Install OLED Theme for Windows 11 (Windhawk), 20 Install DesktopInfo (all users / startup), r Reboot, q Quit](menu.png)
 
 After each one finishes you're back at the menu.
 
@@ -101,15 +101,11 @@ Andy's recommended customisations, for your user account. It lists them and asks
 
 Before changing anything it saves an undo file to your Documents folder (`wu-tweaks-undo-<date>.reg`); double-click it to put every value back as it was. It also makes a restore point. It then offers to restart File Explorer so the changes show; sign out and back in for every visual effect to apply.
 
-## 12. Add 'wu' Command
+## 12. Install Zed Editor
 
-Adds a small `wu` function to your PowerShell 7 and Windows PowerShell profiles, so from then on you just type:
+Installs the [Zed](https://zed.dev) code editor with winget (`ZedIndustries.Zed`), or offers to update it if it's already installed. If winget is missing, it offers option 10 first.
 
-```powershell
-wu
-```
-
-Options pass straight through: `wu -Winget`, `wu -ListOnly`, `wu -Store -Install All`. It always runs the latest version from GitHub Pages. The function sits between marker lines, so running option 12 again doesn't add a second copy, and the rest of your profile (such as the Oh My Posh line) is kept. Existing profiles are backed up first (`*.bak-<date>`).
+It then gives Zed the same theme as Andy's PC: **GitHub Dark Default** when Windows is in dark mode and **One Light** in light mode. The theme file (from the [GitHub Dark Default](https://github.com/mordfustang21/zed-github-dark) Zed extension) is kept in the [zed](zed) folder of this repo and copied to `%APPDATA%\Zed\themes`. `settings.json` gets `"theme": { "mode": "system", "light": "One Light", "dark": "GitHub Dark Default" }`; your other settings are kept, and the old file is saved as `settings.json.bak-<date>` first. Zed's settings are per account, so the theme is set for the account running wu. To change it later in Zed, press ctrl-k ctrl-t.
 
 ## 13. Enable SSH to this Computer
 
@@ -200,7 +196,7 @@ Installs [DesktopInfo](https://www.glenn.delahoy.com/desktopinfo/) 3.1.0 by Glen
 
 ## Options
 
-These skip the menu (after option 12, `wu` can replace the `& ([scriptblock]::Create(...))` part):
+These skip the menu:
 
 ```powershell
 & ([scriptblock]::Create((irm https://andrewpayne68.github.io/wu))) -ListOnly
