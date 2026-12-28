@@ -1694,61 +1694,91 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
     # Puts a "Terminal (Admin)" shortcut on your desktop and in your Start menu. It runs
     # wt.exe with the shortcut's "Run as administrator" box ticked (a flag in the .lnk file),
     # so each launch asks UAC once and opens Terminal elevated.
+    # The shortcut points at Terminal's app entry (shell:AppsFolder\<app ID>), the one Start uses, with
+    # the "Run as administrator" flag. It must not hold a path to wt.exe or an icon inside the Terminal
+    # package: that folder has the version in its name, so each Terminal update turned the icon white
+    # and broke the shortcut. The app ID never changes, and Windows gets the icon from it. (There is no
+    # Win+X file to copy: those are PowerShell shortcuts that Explorer swaps for Terminal itself.)
+    # WScript.Shell can't make a shortcut to an app entry, so this uses the shell's own interfaces.
+    function New-AppAdminShortcut([string]$Path, [string]$AppId, [string]$Description) {
+        if (-not ('WuAppLink' -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public static class WuAppLink {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath(IntPtr f, int c, IntPtr d, uint fl);
+        void GetIDList(out IntPtr pidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription(IntPtr s, int c);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
+    }
+    [ComImport, Guid("45E2B4AE-B1C3-11D0-B92F-00A0C90312E1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkDataList {
+        void AddDataBlock(IntPtr p);
+        void CopyDataBlock(uint sig, out IntPtr p);
+        void RemoveDataBlock(uint sig);
+        void GetFlags(out uint flags);
+        void SetFlags(uint flags);
+    }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHParseDisplayName(string name, IntPtr ctx, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern void SHChangeNotify(int ev, uint flags, string item1, IntPtr item2);
+    public static void Create(string path, string appId, string description) {
+        IntPtr pidl; uint attrs;
+        SHParseDisplayName("shell:AppsFolder\\" + appId, IntPtr.Zero, out pidl, 0, out attrs);
+        object link = new ShellLink();
+        try {
+            ((IShellLinkW)link).SetIDList(pidl);
+            ((IShellLinkW)link).SetDescription(description);
+            uint flags;
+            ((IShellLinkDataList)link).GetFlags(out flags);
+            ((IShellLinkDataList)link).SetFlags(flags | 0x2000);   // SLDF_RUNAS_USER: Run as administrator
+            ((IPersistFile)link).Save(path, true);
+        } finally { Marshal.FreeCoTaskMem(pidl); Marshal.ReleaseComObject(link); }
+        SHChangeNotify(0x2000, 0x0005, path, IntPtr.Zero);         // SHCNE_UPDATEITEM: redraw its icon
+    }
+}
+"@
+        }
+        [WuAppLink]::Create($Path, $AppId, $Description)
+    }
     function Install-AdminTerminalShortcut {
         Write-Heading 'TERMINAL (ADMIN) SHORTCUT'
-        $wt = Get-Command wt.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-        $wtPath = if ($wt) { $wt.Source } else { Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe' }
-        if (-not (Test-Path -LiteralPath $wtPath)) {
-            Write-Line '  Windows Terminal is not installed, so there is nothing to make a shortcut to.' Red
-            Write-Line '  Install it from the Microsoft Store (option 10 installs the Store on LTSC and Server).' DarkGray
-            Write-Line; return
-        }
-        # The real exe inside the Terminal package holds the icon; wt.exe is only an alias.
-        # Found through the AppModel registry, not Get-AppxPackage: in PowerShell 7 the Appx
-        # module can fail to load at all (0x80131539), which no -ErrorAction can catch.
-        $icon = "$wtPath,0"
-        try {
-            $repo = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
-            $best = Get-ChildItem -LiteralPath $repo -ErrorAction Stop |
-                Where-Object { $_.PSChildName -like 'Microsoft.WindowsTerminal_*__8wekyb3d8bbwe' } |
-                ForEach-Object {
-                    $root = $_.GetValue('PackageRootFolder')
-                    $ver = try { [version]($_.PSChildName.Split('_')[1]) } catch { [version]'0.0' }
-                    if ($root -and (Test-Path -LiteralPath (Join-Path $root 'WindowsTerminal.exe'))) { [pscustomobject]@{ Ver = $ver; Exe = (Join-Path $root 'WindowsTerminal.exe') } }
-                } | Sort-Object Ver -Descending | Select-Object -First 1
-            if ($best) { $icon = "$($best.Exe),0" }
-        } catch {}
-
         $places = @(
             @{ Name = 'Desktop';    Dir = [Environment]::GetFolderPath('Desktop') }
             @{ Name = 'Start menu'; Dir = [Environment]::GetFolderPath('Programs') }
         )
-        $shell = New-Object -ComObject WScript.Shell
+        $made = 0
         foreach ($p in $places) {
             try {
                 if (-not $p.Dir) { throw 'folder not found' }
                 $lnk = Join-Path $p.Dir 'Terminal (Admin).lnk'
-                $sc = $shell.CreateShortcut($lnk)
-                $sc.TargetPath = $wtPath
-                $sc.WorkingDirectory = $env:USERPROFILE
-                $sc.IconLocation = $icon
-                $sc.Description = 'Windows Terminal as administrator'
-                $sc.Save()
-                # Byte 0x15 holds the link flags; 0x20 there is "Run as administrator".
-                $bytes = [IO.File]::ReadAllBytes($lnk)
-                $bytes[0x15] = $bytes[0x15] -bor 0x20
-                [IO.File]::WriteAllBytes($lnk, $bytes)
+                New-AppAdminShortcut $lnk 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App' 'Windows Terminal as administrator'
                 Write-Line ("  OK      {0,-11} {1}" -f $p.Name, $lnk) Green
+                $made++
             } catch {
-                Write-Line ("  FAILED  {0,-11} {1}" -f $p.Name, $_.Exception.Message) Red
+                $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
+                # File/path not found or "element not found" from the shell: there is no Terminal app entry.
+                if ($p.Dir -and ('{0:X8}' -f $ex.HResult) -in '80070002', '80070003', '80070490') {
+                    Write-Line '  Windows Terminal is not installed for this account, so there is nothing to make a shortcut to.' Red
+                    Write-Line '  Option 4 installs it, or get it from the Microsoft Store.' DarkGray
+                    Write-Line; return
+                }
+                Write-Line ("  FAILED  {0,-11} {1}" -f $p.Name, $ex.Message) Red
             }
         }
-        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
         Write-Line
-        Write-Line '  Double-click "Terminal (Admin)" and say Yes to the UAC prompt to open Terminal as administrator.' White
-        Write-Line '  To pin it: search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar.' DarkGray
-        Write-Line '  Running it again just replaces the shortcuts.' DarkGray
-        Write-Line
+        if ($made) {
+            Write-Line '  Double-click "Terminal (Admin)" and say Yes to the UAC prompt to open Terminal as administrator.' White
+            Write-Line '  To pin it: search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar.' DarkGray
+            Write-Line '  It keeps working when Terminal updates. Running this again just replaces the shortcuts.' DarkGray
+            Write-Line
+        }
     }
 
     # ================================================================ 9. SYSTEM INFORMATION
