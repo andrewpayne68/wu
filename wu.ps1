@@ -651,6 +651,7 @@ namespace WuCli {
     # winget exit codes, shared by option 2 (upgrades) and option 17 (install PDFcraft).
     $wgText = @{
         '8A15002B' = 'no applicable upgrade for this system'
+        '8A150049' = 'the app''s own installer failed'
         '8A150014' = 'package not found'
         '8A150101' = 'the app is in use - close it and retry'
         '8A150109' = 'restart needed to finish'
@@ -661,6 +662,115 @@ namespace WuCli {
         if ($wgText.ContainsKey($hex)) { "0x$hex ($($wgText[$hex]))" } else { "0x$hex" }
     }
 
+    # ArtCraft Launcher can't be upgraded by winget: its MSI is per-user but registers under HKLM, so
+    # winget takes it for an all-users install, and its only package is "scope: user" (0x8A15002B, no
+    # applicable upgrade). This does what the launcher's own updater does: runs the MSI from its GitHub
+    # releases for this account, checked against SHA256SUMS.txt. Returns the text for option 2's summary.
+    function Update-ArtCraftLauncher {
+        $repo = 'https://api.github.com/repos/storytold/craft-launcher/releases/latest'
+        Write-Line '        From its GitHub releases, because winget can''t match this app''s installer' DarkGray
+        $getVersion = {
+            $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            Get-ChildItem -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\$sid\Products" -ErrorAction SilentlyContinue |
+                ForEach-Object { Get-ItemProperty -LiteralPath "$($_.PSPath)\InstallProperties" -ErrorAction SilentlyContinue } |
+                Where-Object { $_.DisplayName -eq 'ArtCraft Launcher' } |
+                ForEach-Object { try { [version]$_.DisplayVersion } catch { } } | Sort-Object -Descending | Select-Object -First 1
+        }
+        $fail = { param($why) Write-Line ("        upgrade FAILED  {0}" -f $why) Red; "Failed: $why" }
+        $have = & $getVersion
+        # A per-user MSI would go to whichever account wu was elevated with, so only update that account's copy.
+        if (-not $have) { return (& $fail 'not installed for the account running wu') }
+        # Known fault in its MSI (craft-launcher issue 584): upgrading deletes this folder if it's a link.
+        $programs = Get-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs') -Force -ErrorAction SilentlyContinue
+        if ($programs -and ($programs.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            return (& $fail 'AppData\Local\Programs is a link, which its installer would delete')
+        }
+        $msi = $null
+        try {
+            $rel = Invoke-RestMethod -UseBasicParsing $repo -ErrorAction Stop
+            $latestText = ([string]$rel.tag_name).TrimStart('v')
+            if ($have -ge [version]$latestText) { Write-Line "        already up to date ($have)" Green; return 'Upgraded (already up to date)' }
+            $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+            $msiName = 'artcraft-launcher-{0}-windows-{1}.msi' -f $latestText, $(if ($cpu -eq 'ARM64') { 'arm64' } else { 'x64' })
+            $msiAsset = $rel.assets | Where-Object name -eq $msiName
+            $sumAsset = $rel.assets | Where-Object name -eq 'SHA256SUMS.txt'
+            if (-not $msiAsset -or -not $sumAsset) { throw "the release has no $msiName or no SHA256SUMS.txt" }
+
+            # It sits in the system tray, so it's usually running. Ask before closing it.
+            $me = [Diagnostics.Process]::GetCurrentProcess().SessionId
+            $open = @(Get-Process -Name 'artcraft-launcher' -ErrorAction SilentlyContinue | Where-Object SessionId -eq $me)
+            $exe = $open | ForEach-Object { $_.Path } | Where-Object { $_ } | Select-Object -First 1
+            if ($open.Count) {
+                if ($Install) { return (& $fail 'the launcher is open - close it and retry') }
+                $a = Read-Host '        ArtCraft Launcher is open (it may be in the system tray). Close it and update? [Y/n]'
+                if ("$a".Trim() -match '^n') { Write-Line '        skipped' Yellow; return 'Skipped: the launcher is open' }
+            }
+
+            $msi = Join-Path $env:TEMP $msiName
+            Save-DownloadFile $msiAsset.browser_download_url $msi
+            $wc = New-Object Net.WebClient; $wc.Headers['User-Agent'] = 'wu'
+            try { $sums = $wc.DownloadString($sumAsset.browser_download_url) } finally { $wc.Dispose() }
+            $want = $sums -split "`r?`n" | Where-Object { $_ -match "^\s*([0-9a-fA-F]{64})\s+\*?(\S*/)?$([regex]::Escape($msiName))\s*$" } | ForEach-Object { $Matches[1] } | Select-Object -First 1
+            if (-not $want) { throw "SHA256SUMS.txt has no entry for $msiName" }
+            if ((Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash -ne $want) { throw 'the download didn''t match its published SHA256' }
+            Write-Line '        SHA256 matches the published hash' DarkGray
+
+            if ($open.Count) {
+                $open | Stop-Process -Force -ErrorAction SilentlyContinue
+                $open | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+            }
+            $log = Join-Path $env:TEMP 'wu-artcraft-launcher-install.log'
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -PassThru `
+                    -ArgumentList @('/i', "`"$msi`"", '/passive', '/norestart', '/l*v', "`"$log`"")
+            $null = $p.Handle
+            $p.WaitForExit()
+            $code = [int]$p.ExitCode
+            $now = & $getVersion
+            # Reopen it if it was open; through Explorer, so it doesn't run as administrator.
+            if ($exe -and (Test-Path -LiteralPath $exe) -and -not (Get-Process -Name 'artcraft-launcher' -ErrorAction SilentlyContinue)) {
+                Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$exe`""
+            }
+            if ($code -in 0, 3010 -and $now -and $now -ge [version]$latestText) {
+                Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+                if ($code -eq 3010) { Write-Line '        upgraded - restart needed to finish' Green; return 'Upgraded (restart required)' }
+                Write-Line ("        upgraded to {0}  ({1})" -f $now, (Format-Elapsed $sw.Elapsed)) Green
+                return 'Upgraded'
+            }
+            if ($code -eq 1602) { Write-Line '        cancelled' Yellow; return 'Skipped: cancelled' }
+            $why = Select-String -LiteralPath $log -Pattern 'Error \d{4}\.[^\r\n]*' -Encoding Unicode -ErrorAction SilentlyContinue |
+                   Select-Object -First 1 | ForEach-Object { $_.Matches[0].Value.Trim() }
+            if ($why) { Write-Line "        Reason: $why" Yellow }
+            Write-Line "        Installer log: $log" DarkGray
+            return (& $fail $(if ($code -in 0, 3010) { "the installer finished but the version is still $now" }
+                              elseif ($code -eq 1618) { 'another installation is running' }
+                              else { "installer error $code" }))
+        } catch {
+            Write-Line
+            return (& $fail $_.Exception.Message)
+        } finally {
+            if ($msi) { Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    # The ArtCraft apps' MSIs refuse (1603) to update a copy installed for everyone unless told
+    # ALLUSERS=1. Some of their winget packages leave that out, and winget never adds it itself.
+    # True if Windows Installer has this app (e.g. ArtCraft.PhotoCraft) installed for everyone.
+    function Test-CraftAllUsers([string]$Id) {
+        if ($Id -notlike 'ArtCraft.*' -or $Id -in 'ArtCraft.ArtCraft', 'ArtCraft.CraftLauncher') { return $false }
+        $app = $Id.Split('.')[-1]
+        [bool](Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UserData\S-1-5-18\Products' -ErrorAction SilentlyContinue |
+            ForEach-Object { Get-ItemProperty -LiteralPath "$($_.PSPath)\InstallProperties" -ErrorAction SilentlyContinue } |
+            Where-Object { ("$($_.DisplayName)" -replace '\s', '') -eq $app } | Select-Object -First 1)
+    }
+    # The installer's own reason for a failed upgrade, from the MSI log winget keeps; nothing if there's none.
+    function Get-WingetInstallerReason([string]$Id, [datetime]$Since) {
+        $dir = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
+        $log = Get-ChildItem -LiteralPath $dir -Filter "$Id*.log" -File -ErrorAction SilentlyContinue |
+            Where-Object LastWriteTime -ge $Since | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $log) { return }
+        Select-String -LiteralPath $log.FullName -Pattern 'This app is already installed for .*', 'Error \d{4}\..*' -Encoding Unicode -ErrorAction SilentlyContinue |
+            Select-Object -First 1 | ForEach-Object { $_.Matches[0].Value.Trim() }
+    }
     function Invoke-WingetPart {
         Write-Line '  WINGET APP UPGRADES' White
         Write-Line
@@ -830,10 +940,17 @@ namespace WuCli {
             Write-Line ("  [{0}/{1}] " -f $k, $chosen.Count) White -NoNewline
             Write-Line $s.Name White -NoNewline
             Write-Line ("  {0} -> {1}" -f $s.Version, $s.Available) DarkGray
+            if ($s.Id -eq 'ArtCraft.CraftLauncher') {
+                $appResults[$s.Index] = [string](Update-ArtCraftLauncher | Select-Object -Last 1)
+                if ($appResults[$s.Index] -like '*restart required*') { $restart = $true }
+                continue
+            }
             $wgArgs = @('upgrade', '--id', $s.Id, '--exact', '--silent',
                         '--accept-package-agreements', '--accept-source-agreements')
             if ($s.Source) { $wgArgs += @('--source', $s.Source) }
+            if (Test-CraftAllUsers $s.Id) { $wgArgs += @('--custom', 'ALLUSERS=1') }
             $sw = [Diagnostics.Stopwatch]::StartNew()
+            $began = Get-Date
             try {
                 # Runs in this console so winget's own progress bar shows live.
                 $p = Start-Process -FilePath $wg.Source -ArgumentList $wgArgs -NoNewWindow -PassThru
@@ -853,6 +970,8 @@ namespace WuCli {
                 $restart = $true
             } else {
                 Write-Line ("        upgrade FAILED  {0}" -f (Format-WingetCode $code)) Red
+                $why = Get-WingetInstallerReason $s.Id $began
+                if ($why) { Write-Line "        Reason: $why" Yellow }
                 $appResults[$s.Index] = 'Failed: ' + (Format-WingetCode $code)
             }
         }
@@ -861,7 +980,7 @@ namespace WuCli {
         Write-Line '  SUMMARY' Cyan
         foreach ($s in $chosen) {
             $st = $appResults[$s.Index]
-            $c = if ($st -like 'Upgraded*') { 'Green' } else { 'Red' }
+            $c = if ($st -like 'Upgraded*') { 'Green' } elseif ($st -like 'Skipped*') { 'Yellow' } else { 'Red' }
             Write-Line ('  {0,-34}' -f (Limit-Text $st 34)) $c -NoNewline
             Write-Line (Limit-Text ("{0}  {1}" -f $s.Name, $s.Available) ((Get-ConsoleWidth) - 38))
         }
