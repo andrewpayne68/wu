@@ -162,7 +162,7 @@ It asks first and saves an undo file to your Documents folder before changing an
 
 ## 16. Terminal (Admin) Shortcut
 
-Puts a **Terminal (Admin)** shortcut on your desktop and in your Start menu. It opens Windows Terminal as administrator: double-click it and say Yes to the UAC prompt. It has Terminal's own icon. It points at Windows' own entry for the Terminal app rather than a file, so it keeps working when Terminal updates. If you have an older shortcut that turned white after an update, run option 16 again to replace it. To pin it to the taskbar, search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar. Running option 16 again just replaces the shortcuts.
+Puts a **Terminal (Admin)** shortcut on your desktop and in your Start menu. It opens Windows Terminal as administrator: double-click it and say Yes to the UAC prompt. It has Terminal's own icon. It runs plain `wt.exe` as administrator, and its icon is kept in `C:\ProgramData\wu\terminal.ico`, so the icon doesn't turn white when Terminal updates. If you have an older shortcut that turned white or doesn't open, run option 16 again to replace it. To pin it to the taskbar, search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar. Running option 16 again just replaces the shortcuts.
 
 ## 17. Install PDFcraft (all users / update check off)
 

@@ -1694,91 +1694,93 @@ if (@($results | Where-Object { -not $_.Ok }).Count) { exit 1 }
     # Puts a "Terminal (Admin)" shortcut on your desktop and in your Start menu. It runs
     # wt.exe with the shortcut's "Run as administrator" box ticked (a flag in the .lnk file),
     # so each launch asks UAC once and opens Terminal elevated.
-    # The shortcut points at Terminal's app entry (shell:AppsFolder\<app ID>), the one Start uses, with
-    # the "Run as administrator" flag. It must not hold a path to wt.exe or an icon inside the Terminal
-    # package: that folder has the version in its name, so each Terminal update turned the icon white
-    # and broke the shortcut. The app ID never changes, and Windows gets the icon from it. (There is no
-    # Win+X file to copy: those are PowerShell shortcuts that Explorer swaps for Terminal itself.)
-    # WScript.Shell can't make a shortcut to an app entry, so this uses the shell's own interfaces.
-    function New-AppAdminShortcut([string]$Path, [string]$AppId, [string]$Description) {
-        if (-not ('WuAppLink' -as [type])) {
-            Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Runtime.InteropServices.ComTypes;
-public static class WuAppLink {
-    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
-    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IShellLinkW {
-        void GetPath(IntPtr f, int c, IntPtr d, uint fl);
-        void GetIDList(out IntPtr pidl);
-        void SetIDList(IntPtr pidl);
-        void GetDescription(IntPtr s, int c);
-        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
-    }
-    [ComImport, Guid("45E2B4AE-B1C3-11D0-B92F-00A0C90312E1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IShellLinkDataList {
-        void AddDataBlock(IntPtr p);
-        void CopyDataBlock(uint sig, out IntPtr p);
-        void RemoveDataBlock(uint sig);
-        void GetFlags(out uint flags);
-        void SetFlags(uint flags);
-    }
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    static extern void SHParseDisplayName(string name, IntPtr ctx, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    static extern void SHChangeNotify(int ev, uint flags, string item1, IntPtr item2);
-    public static void Create(string path, string appId, string description) {
-        IntPtr pidl; uint attrs;
-        SHParseDisplayName("shell:AppsFolder\\" + appId, IntPtr.Zero, out pidl, 0, out attrs);
-        object link = new ShellLink();
-        try {
-            ((IShellLinkW)link).SetIDList(pidl);
-            ((IShellLinkW)link).SetDescription(description);
-            uint flags;
-            ((IShellLinkDataList)link).GetFlags(out flags);
-            ((IShellLinkDataList)link).SetFlags(flags | 0x2000);   // SLDF_RUNAS_USER: Run as administrator
-            ((IPersistFile)link).Save(path, true);
-        } finally { Marshal.FreeCoTaskMem(pidl); Marshal.ReleaseComObject(link); }
-        SHChangeNotify(0x2000, 0x0005, path, IntPtr.Zero);         // SHCNE_UPDATEITEM: redraw its icon
-    }
-}
-"@
+    # The shortcut is plain wt.exe (the alias in %LOCALAPPDATA%\Microsoft\WindowsApps, which stays put when
+    # Terminal updates) with "Run as administrator" ticked. Its icon is a copy kept in %ProgramData%\wu:
+    # an icon path inside the Terminal package has the version in it, so every update turned it white.
+    # (A shortcut to the app entry, shell:AppsFolder\<app ID>, was tried in a831bf4 and didn't open.)
+    function Save-TerminalIcon([string]$Path) {
+        # Terminal's package folder, from the AppModel registry, not Get-AppxPackage: in PowerShell 7 the
+        # Appx module can fail to load at all (0x80131539), which no -ErrorAction can catch.
+        $repo = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
+        $root = Get-ChildItem -LiteralPath $repo -ErrorAction Stop |
+            Where-Object { $_.PSChildName -like 'Microsoft.WindowsTerminal_*__8wekyb3d8bbwe' } |
+            Sort-Object { try { [version]($_.PSChildName.Split('_')[1]) } catch { [version]'0.0' } } -Descending |
+            ForEach-Object { $_.GetValue('PackageRootFolder') } |
+            Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+        if (-not $root) { throw "Terminal's package folder wasn't found" }
+        # An .ico is a small table followed by the pictures, which can be PNGs as they are.
+        $pics = @(foreach ($size in 16, 24, 32, 48, 256) {
+            $png = Join-Path $root "Images\Square44x44Logo.targetsize-${size}_altform-unplated.png"
+            if (-not (Test-Path -LiteralPath $png)) { $png = Join-Path $root "Images\Square44x44Logo.targetsize-$size.png" }
+            if (Test-Path -LiteralPath $png) { [pscustomobject]@{ Size = $size; Data = [IO.File]::ReadAllBytes($png) } }
+        })
+        if (-not $pics.Count) { throw "Terminal's icon pictures weren't found" }
+        $null = New-Item -ItemType Directory -Path (Split-Path $Path) -Force
+        $ms = New-Object IO.MemoryStream; $bw = New-Object IO.BinaryWriter $ms
+        $bw.Write([uint16]0); $bw.Write([uint16]1); $bw.Write([uint16]$pics.Count)
+        $offset = 6 + 16 * $pics.Count
+        foreach ($pic in $pics) {
+            $dim = [byte]($pic.Size % 256)   # 256 is written as 0
+            $bw.Write($dim); $bw.Write($dim); $bw.Write([byte]0); $bw.Write([byte]0)
+            $bw.Write([uint16]1); $bw.Write([uint16]32)
+            $bw.Write([uint32]$pic.Data.Length); $bw.Write([uint32]$offset)
+            $offset += $pic.Data.Length
         }
-        [WuAppLink]::Create($Path, $AppId, $Description)
+        foreach ($pic in $pics) { $bw.Write([byte[]]$pic.Data) }
+        $bw.Flush(); [IO.File]::WriteAllBytes($Path, $ms.ToArray()); $bw.Dispose()
     }
     function Install-AdminTerminalShortcut {
         Write-Heading 'TERMINAL (ADMIN) SHORTCUT'
+        # The alias first: inside a Terminal window, looking up wt.exe can find the versioned folder's copy.
+        $wtPath = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'
+        if (-not (Test-Path -LiteralPath $wtPath)) {
+            $wt = Get-Command wt.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            $wtPath = if ($wt) { $wt.Source } else { $null }
+        }
+        if (-not $wtPath) {
+            Write-Line '  Windows Terminal is not installed, so there is nothing to make a shortcut to.' Red
+            Write-Line '  Option 4 installs it, or get it from the Microsoft Store.' DarkGray
+            Write-Line; return
+        }
+        $icon = Join-Path $env:ProgramData 'wu\terminal.ico'
+        try { Save-TerminalIcon $icon }
+        catch {
+            Write-Line ("  Icon: {0}" -f $_.Exception.Message) Yellow
+            if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $env:SystemRoot 'System32\cmd.exe' }
+        }
+
         $places = @(
             @{ Name = 'Desktop';    Dir = [Environment]::GetFolderPath('Desktop') }
             @{ Name = 'Start menu'; Dir = [Environment]::GetFolderPath('Programs') }
         )
-        $made = 0
+        $shell = New-Object -ComObject WScript.Shell
         foreach ($p in $places) {
             try {
                 if (-not $p.Dir) { throw 'folder not found' }
                 $lnk = Join-Path $p.Dir 'Terminal (Admin).lnk'
-                New-AppAdminShortcut $lnk 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App' 'Windows Terminal as administrator'
+                # Start afresh: opening an existing shortcut would keep parts of the old one.
+                if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk -Force }
+                $sc = $shell.CreateShortcut($lnk)
+                $sc.TargetPath = $wtPath
+                $sc.WorkingDirectory = $env:USERPROFILE
+                $sc.IconLocation = "$icon,0"
+                $sc.Description = 'Windows Terminal as administrator'
+                $sc.Save()
+                # Byte 0x15 holds link flags; 0x20 there is "Run as administrator".
+                $bytes = [IO.File]::ReadAllBytes($lnk)
+                $bytes[0x15] = $bytes[0x15] -bor 0x20
+                [IO.File]::WriteAllBytes($lnk, $bytes)
                 Write-Line ("  OK      {0,-11} {1}" -f $p.Name, $lnk) Green
-                $made++
             } catch {
-                $ex = $_.Exception; while ($ex.InnerException) { $ex = $ex.InnerException }
-                # File/path not found or "element not found" from the shell: there is no Terminal app entry.
-                if ($p.Dir -and ('{0:X8}' -f $ex.HResult) -in '80070002', '80070003', '80070490') {
-                    Write-Line '  Windows Terminal is not installed for this account, so there is nothing to make a shortcut to.' Red
-                    Write-Line '  Option 4 installs it, or get it from the Microsoft Store.' DarkGray
-                    Write-Line; return
-                }
-                Write-Line ("  FAILED  {0,-11} {1}" -f $p.Name, $ex.Message) Red
+                Write-Line ("  FAILED  {0,-11} {1}" -f $p.Name, $_.Exception.Message) Red
             }
         }
+        [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell)
         Write-Line
-        if ($made) {
-            Write-Line '  Double-click "Terminal (Admin)" and say Yes to the UAC prompt to open Terminal as administrator.' White
-            Write-Line '  To pin it: search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar.' DarkGray
-            Write-Line '  It keeps working when Terminal updates. Running this again just replaces the shortcuts.' DarkGray
-            Write-Line
-        }
+        Write-Line '  Double-click "Terminal (Admin)" and say Yes to the UAC prompt to open Terminal as administrator.' White
+        Write-Line '  To pin it: search Start for "Terminal (Admin)", right-click it and choose Pin to taskbar.' DarkGray
+        Write-Line '  Running it again just replaces the shortcuts.' DarkGray
+        Write-Line
     }
 
     # ================================================================ 9. SYSTEM INFORMATION
