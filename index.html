@@ -12,7 +12,7 @@
         14) Enable RDP Connections to this Computer   15) Debloat Microsoft Edge
         16) Terminal (Admin) Shortcut   17) Install PDFcraft (all users / update check off)
         18) Install Zed Editor with OLED Theme   19) Install OLED Theme for Windows 11 (Windhawk)
-        20) Install DesktopInfo (all users / startup)
+        20) Install DesktopInfo (all users / startup)   21) Install RustyRAR
         r) Reboot   q) Quit
 
     With options (skip the menu):
@@ -3758,6 +3758,168 @@ public static class WuSrApi {
         Write-Line
     }
 
+    # ================================================================ 21. INSTALL RUSTYRAR
+    # RustyRAR (archive manager) from its GitHub releases; it isn't in winget. Its NSIS installer is
+    # per-user (AppData\Local\Programs\RustyRAR), x64 only and not code-signed, so the download is
+    # checked against the release's SHA256SUMS.txt. /S installs with no questions.
+    function Get-RustyRarInstall {
+        $r = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RustyRAR' -ErrorAction SilentlyContinue
+        $dir = "$($r.InstallLocation)".Trim('"', ' ')
+        if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'Programs\RustyRAR' }
+        $exe = Join-Path $dir 'rustyrar-desktop.exe'
+        $ver = $null
+        if ($r -and (Test-Path -LiteralPath $exe)) { try { $ver = [version]"$($r.DisplayVersion)" } catch { $ver = [version]'0.0' } }
+        [pscustomobject]@{ Version = $ver; Dir = $dir; Exe = $exe }
+    }
+    # RustyRAR won't start without Microsoft's Visual C++ runtime, which a new Windows doesn't have and
+    # its installer doesn't add. Offers to install it from Microsoft if it's missing.
+    function Install-VcRuntimeIfMissing {
+        $sys = Join-Path $env:SystemRoot 'System32'
+        $missing = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll' | Where-Object { -not (Test-Path -LiteralPath (Join-Path $sys $_)) })
+        if (-not $missing.Count) { return }
+        Write-Line ("  RustyRAR needs the Microsoft Visual C++ runtime, which isn't installed (no {0})." -f ($missing -join ', ')) Yellow
+        $a = Read-Host '  Install it from Microsoft now? [Y/n]'
+        if ("$a".Trim() -match '^n') { Write-Line '  Not installed, so RustyRAR may not start.' Yellow; return }
+        $vc = Join-Path $env:TEMP 'wu-vc_redist.x64.exe'
+        try {
+            Save-DownloadFile 'https://aka.ms/vs/17/release/vc_redist.x64.exe' $vc
+            $sig = Get-AuthenticodeSignature -LiteralPath $vc
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'the download isn''t validly signed by Microsoft' }
+            $p = Start-Process -FilePath $vc -ArgumentList '/install', '/passive', '/norestart' -PassThru
+            $null = $p.Handle
+            $p.WaitForExit()
+            switch ([int]$p.ExitCode) {
+                0       { Write-Line '  Visual C++ runtime installed.' Green }
+                1638    { Write-Line '  A newer Visual C++ runtime is already installed.' Green }
+                3010    { Write-Line '  Visual C++ runtime installed - restart Windows to finish.' Yellow }
+                default { Write-Line ("  Visual C++ runtime install FAILED (code {0}), so RustyRAR may not start." -f $p.ExitCode) Red }
+            }
+        } catch {
+            Write-Line
+            Write-Line ("  Visual C++ runtime FAILED: {0}" -f $_.Exception.Message) Red
+        } finally {
+            Remove-Item -LiteralPath $vc -Force -ErrorAction SilentlyContinue
+        }
+    }
+    function Install-RustyRar {
+        Write-Heading 'INSTALL RUSTYRAR'
+        $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+        if ($cpu -eq 'x86' -or ($cpu -eq 'ARM64' -and [Environment]::OSVersion.Version.Build -lt 22000)) {
+            Write-Line '  RustyRAR is x64 only, so it can''t run on this Windows.' Red; Write-Line; return
+        }
+        $have = Get-RustyRarInstall
+        Write-Status '  Checking GitHub for the latest RustyRAR...'
+        $rel = $null; $why = ''
+        try { $rel = Invoke-RestMethod -UseBasicParsing 'https://api.github.com/repos/Sujalx77/Rustyrar/releases/latest' -ErrorAction Stop }
+        catch { $why = $_.Exception.Message }
+        Write-Status ''
+        Write-Host "`r" -NoNewline
+        if (-not $rel) { Write-Line "  Couldn't reach GitHub: $why" Red; Write-Line; return }
+        $latestText = ([string]$rel.tag_name).TrimStart('v')
+        $latest = try { [version]$latestText } catch { $null }
+        Write-Line ('  {0,-11}' -f 'Installed') White -NoNewline
+        Write-Line $(if ($have.Version) { "$($have.Version)  ($($have.Dir))" } else { 'not installed' }) Gray
+        Write-Line ('  {0,-11}' -f 'Latest') White -NoNewline
+        Write-Line ("{0}  (GitHub, {1:d MMM yyyy})" -f $latestText, [datetime]$rel.published_at) Gray
+        Write-Line ('  {0,-11}' -f 'For') White -NoNewline
+        Write-Line ("{0} only (its installer is per account)" -f $env:USERNAME) Gray
+        Write-Line
+
+        $verb = 'installed'
+        if ($have.Version) {
+            if ($latest -and $have.Version -ge $latest) {
+                Write-Line '  RustyRAR is already up to date.' Green
+                $a = Read-Host '  Reinstall it? [y/N]'
+                if ("$a".Trim() -notmatch '^y') { Install-VcRuntimeIfMissing; Write-Line; return }
+                $verb = 'reinstalled'
+            } else {
+                $a = Read-Host ("  Update RustyRAR {0} to {1}? [Y/n]" -f $have.Version, $latestText)
+                if ("$a".Trim() -match '^n') { Write-Line '  Left as it is.' DarkGray; Write-Line; return }
+                $verb = 'updated'
+            }
+        }
+
+        $setupName = "RustyRAR-v$latestText-windows-x64-setup.exe"
+        $setupAsset = $rel.assets | Where-Object name -eq $setupName
+        $sumAsset = $rel.assets | Where-Object name -eq 'SHA256SUMS.txt'
+        if (-not $setupAsset -or -not $sumAsset) { Write-Line "  This release has no $setupName or no SHA256SUMS.txt." Red; Write-Line; return }
+
+        $setup = Join-Path $env:TEMP $setupName
+        try {
+            Write-Line "  Downloading $setupName" White
+            Save-DownloadFile $setupAsset.browser_download_url $setup
+            $wc = New-Object Net.WebClient; $wc.Headers['User-Agent'] = 'wu'
+            try { $sums = $wc.DownloadString($sumAsset.browser_download_url) } finally { $wc.Dispose() }
+            $want = $sums -split "`r?`n" | Where-Object { $_ -match "^\s*([0-9a-fA-F]{64})\s+\*?(\S*/)?$([regex]::Escape($setupName))\s*$" } | ForEach-Object { $Matches[1] } | Select-Object -First 1
+            if (-not $want) { throw "SHA256SUMS.txt has no entry for $setupName" }
+            if (-not (Test-Path -LiteralPath $setup)) { throw 'the download has gone: your antivirus may have removed it' }
+            if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256 -ErrorAction Stop).Hash -ne $want) { throw 'the download didn''t match its published SHA256, so it wasn''t installed' }
+            Write-Line '        SHA256 matches the published hash' DarkGray
+            Write-Line
+
+            # The installer force-closes RustyRAR (every window, every user) even in the middle of an
+            # archive, so ask first. Its command-line rustyrar.exe would also lock the files.
+            $open = @(Get-Process -Name 'rustyrar-desktop' -ErrorAction SilentlyContinue) +
+                    @(Get-Process -Name 'rustyrar' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $have.Dir 'rustyrar.exe') })
+            $reopen = $false
+            if ($open.Count) {
+                Write-Line '  RustyRAR is open. Let anything it''s extracting or compressing finish first.' Yellow
+                $a = Read-Host '  Close it and carry on? [y/N]'
+                if ("$a".Trim() -notmatch '^y') { Write-Line '  Nothing was changed.' Yellow; Write-Line; return }
+                $me = [Diagnostics.Process]::GetCurrentProcess().SessionId
+                $reopen = [bool]($open | Where-Object { $_.Name -eq 'rustyrar-desktop' -and $_.SessionId -eq $me })
+                $open | Stop-Process -Force -ErrorAction SilentlyContinue
+                $open | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+            }
+            # A silent install skips a file that's in use without saying so, so check that first.
+            foreach ($f in $have.Exe, (Join-Path $have.Dir 'rustyrar.exe')) {
+                if (-not (Test-Path -LiteralPath $f)) { continue }
+                try { [IO.File]::Open($f, 'Open', 'ReadWrite', 'None').Dispose() }
+                catch { throw "$f is in use or can't be written to" }
+            }
+
+            # The installer always makes a desktop shortcut. If you'd deleted yours, keep it that way.
+            $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'RustyRAR.lnk'
+            $dropLnk = $have.Version -and -not (Test-Path -LiteralPath $lnk)
+
+            $sw = [Diagnostics.Stopwatch]::StartNew(); $i = 0
+            $p = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru
+            $null = $p.Handle
+            while (-not $p.HasExited) {
+                Write-Status ("  {0} Installing RustyRAR {1}...  {2}" -f $spin[$i++ % 4], $latestText, (Format-Elapsed $sw.Elapsed))
+                Start-Sleep -Milliseconds 150
+            }
+            $p.WaitForExit()
+            Write-Status ''
+            Write-Host "`r" -NoNewline
+            $code = [int]$p.ExitCode
+            $now = Get-RustyRarInstall
+            if ($code -ne 0) { throw "the installer stopped with code $code" }
+            if (-not $now.Version -or ($latest -and $now.Version -lt $latest)) {
+                throw ("the installer finished, but the version is {0}" -f $(if ($now.Version) { "still $($now.Version)" } else { 'not showing as installed. Your antivirus may have blocked it' }))
+            }
+            if ($dropLnk) { Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue }
+            Write-Line ("  RustyRAR {0} {1}  ({2})" -f $now.Version, $verb, (Format-Elapsed $sw.Elapsed)) Green
+            Install-VcRuntimeIfMissing
+            if ($reopen) {
+                # Through Explorer, so it doesn't run as administrator.
+                Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$($now.Exe)`""
+            } else {
+                Write-Line '  Open it from the Start menu, or right-click an archive (on Windows 11, under Show more options).' DarkGray
+            }
+        } catch {
+            Write-Status ''
+            Write-Host "`r" -NoNewline
+            Write-Line ("  FAILED: {0}" -f $_.Exception.Message) Red
+            if ($_.Exception.Message -match 'virus|unwanted') {
+                Write-Line '  RustyRAR isn''t code-signed, so antivirus can block it. Nothing was turned off to get round that.' Yellow
+            }
+        } finally {
+            Remove-Item -LiteralPath $setup -Force -ErrorAction SilentlyContinue
+        }
+        Write-Line
+    }
+
     # ================================================================ MENU
     $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
     Write-Line
@@ -3789,6 +3951,7 @@ public static class WuSrApi {
         'Install Zed Editor with OLED Theme'
         'Install OLED Theme for Windows 11 (Windhawk)'
         'Install DesktopInfo (all users / startup)'
+        'Install RustyRAR'
     )
     while ($true) {
         $w = Get-ConsoleWidth
@@ -3841,6 +4004,7 @@ public static class WuSrApi {
         elseif ($choice -eq '12') { Invoke-Remote 'VMware Tools Installer & Updater' 'https://andrewpayne68.github.io/vmtools' }
         elseif ($choice -eq '19') { Invoke-Remote 'Install OLED Theme for Windows 11 (Windhawk)' 'https://andrewpayne68.github.io/theme' }
         elseif ($choice -eq '20') { Install-DesktopInfo }
+        elseif ($choice -eq '21') { Install-RustyRar }
         elseif ($choice -eq 'y') {
             # Hidden: update everything with no questions. -Install All makes each part pick
             # everything and skip its prompts (including Windows Update's restart question).
@@ -3872,7 +4036,7 @@ public static class WuSrApi {
             Write-Line '  Not restarted.' DarkGray
             Write-Line
         }
-        else { Write-Line '  Please enter a number from 1 to 20, r or q.' Yellow; Write-Line; continue }
+        else { Write-Line '  Please enter a number from 1 to 21, r or q.' Yellow; Write-Line; continue }
         Write-Line ('  ' + ('=' * ((Get-ConsoleWidth) - 4))) DarkGray
         Write-Line
     }

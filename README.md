@@ -190,6 +190,17 @@ Installs [DesktopInfo](https://www.glenn.delahoy.com/desktopinfo/) 3.1.0 by Glen
 - **Width on 4K screens:** DesktopInfo 3.1 scales its fonts on high-DPI screens but not its width, so text can be cut off. wu shows the current `width=` from the ini and the display scaling (with a suggested width), and asks for a new width. Each width you type is saved straight away and shows on the desktop within a few seconds, because DesktopInfo reloads the ini by itself. Keep trying widths until it looks right, then press Enter.
 - **See it while you set it up:** wu starts DesktopInfo on your desktop before asking about the Windows name and the width, so you can see each change as you make it.
 
+## 21. Install RustyRAR
+
+Installs [RustyRAR](https://github.com/Sujalx77/Rustyrar), a free archive manager (opens zip, rar, 7z, tar, gz and zst; creates all of those except rar), from its [GitHub releases](https://github.com/Sujalx77/Rustyrar/releases/latest), because it isn't in winget.
+
+- **If it's already installed:** wu shows the installed and latest versions and offers to update it, or to reinstall it if it's already up to date.
+- **Who it's for:** only the account running wu. RustyRAR's installer is per account and puts it in `%LOCALAPPDATA%\Programs\RustyRAR`, with Start menu and desktop shortcuts and right-click menu entries. An update doesn't bring back a desktop shortcut you've deleted.
+- **Checks:** the download must match the release's `SHA256SUMS.txt`. RustyRAR isn't code-signed, so antivirus may block it; if so, wu says so and doesn't try to get round it.
+- **If RustyRAR is open:** wu asks before closing it, because its installer would force it closed even in the middle of an archive. It's opened again afterwards.
+- **Visual C++ runtime:** RustyRAR needs Microsoft's Visual C++ runtime, which a new Windows doesn't have. If it's missing, wu offers to install it from Microsoft (signature checked).
+- **Graphics:** RustyRAR draws its window with OpenGL, so it may not open on a server or VM that has only a basic display driver.
+- **ARM64:** there's only an x64 version, so it needs Windows 11 on ARM64.
 ## r. Reboot
 
 `r` sits next to `q` (Quit) below the numbered options. It asks **Are you sure? (y/N)**, then restarts Windows straight away with `Restart-Computer -Force`. Anything except `y` cancels. `-Force` restarts even when someone else is signed in or an app won't close, so anyone signed in is signed out and unsaved work is lost.
