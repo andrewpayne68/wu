@@ -652,6 +652,7 @@ namespace WuCli {
     $wgText = @{
         '8A15002B' = 'no applicable upgrade for this system'
         '8A150049' = 'the app''s own installer failed'
+        '8A150006' = 'the app''s own installer reported an error'
         '8A150014' = 'package not found'
         '8A150101' = 'the app is in use - close it and retry'
         '8A150109' = 'restart needed to finish'
@@ -800,6 +801,16 @@ namespace WuCli {
             # winget redraws its spinner with carriage returns; keep what each line ends with.
             $lines = @($text -split "`r?`n" | ForEach-Object { ($_ -split "`r")[-1] -replace "$([char]27)\[[0-9;?]*[A-Za-z]", '' })
             [pscustomobject]@{ ExitCode = $p.ExitCode; Elapsed = $sw.Elapsed; Lines = $lines }
+        }
+
+        # Some installers finish the upgrade and still return an error (Logi Options+ 3.10 returned 1008),
+        # which winget reports as a failure. True if the new version is the one installed now.
+        function Test-WingetUpgraded($App) {
+            if (-not $App.Available -or $App.Available -eq $App.Version) { return $false }
+            $r = Invoke-WingetCapture @('list', '--id', $App.Id, '--exact', '--accept-source-agreements', '--disable-interactivity') 'Checking the installed version...'
+            Write-Status ''
+            Write-Host "`r" -NoNewline
+            [bool]($r.Lines -match ('\s{0}\s+{1}(\s|$)' -f [regex]::Escape($App.Id), [regex]::Escape($App.Available)))
         }
 
         # Parses winget's fixed-width tables (header line, then a line of dashes, then rows).
@@ -969,6 +980,10 @@ namespace WuCli {
                 Write-Line '        upgraded - restart needed to finish' Green
                 $appResults[$s.Index] = 'Upgraded (restart required)'
                 $restart = $true
+            } elseif (Test-WingetUpgraded $s) {
+                Write-Line ("        upgraded  ({0})" -f (Format-Elapsed $sw.Elapsed)) Green
+                Write-Line ("        Its installer returned an error, but {0} is installed." -f $s.Available) DarkGray
+                $appResults[$s.Index] = 'Upgraded (ignored an error code)'
             } else {
                 Write-Line ("        upgrade FAILED  {0}" -f (Format-WingetCode $code)) Red
                 $why = Get-WingetInstallerReason $s.Id $began
