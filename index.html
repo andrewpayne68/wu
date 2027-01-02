@@ -701,8 +701,9 @@ namespace WuCli {
             $open = @(Get-Process -Name 'artcraft-launcher' -ErrorAction SilentlyContinue | Where-Object SessionId -eq $me)
             $exe = $open | ForEach-Object { $_.Path } | Where-Object { $_ } | Select-Object -First 1
             if ($open.Count) {
-                if ($Install) { return (& $fail 'the launcher is open - close it and retry') }
-                $a = Read-Host '        ArtCraft Launcher is open (it may be in the system tray). Close it and update? [Y/n]'
+                # No questions in an unattended run: it's nearly always in the tray, and it's reopened below.
+                $a = if ($Install) { Write-Line '        It''s open, so it''ll be closed for the update, then opened again' DarkGray; 'y' }
+                     else { Read-Host '        ArtCraft Launcher is open (it may be in the system tray). Close it and update? [Y/n]' }
                 if ("$a".Trim() -match '^n') { Write-Line '        skipped' Yellow; return 'Skipped: the launcher is open' }
             }
 
