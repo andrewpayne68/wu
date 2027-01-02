@@ -653,6 +653,7 @@ namespace WuCli {
         '8A15002B' = 'no applicable upgrade for this system'
         '8A150049' = 'the app''s own installer failed'
         '8A150006' = 'the app''s own installer reported an error'
+        '8A15007D' = 'installed for one account only, so it can''t be updated as administrator'
         '8A150014' = 'package not found'
         '8A150101' = 'the app is in use - close it and retry'
         '8A150109' = 'restart needed to finish'
@@ -811,6 +812,53 @@ namespace WuCli {
             Write-Status ''
             Write-Host "`r" -NoNewline
             [bool]($r.Lines -match ('\s{0}\s+{1}(\s|$)' -f [regex]::Escape($App.Id), [regex]::Escape($App.Available)))
+        }
+
+        # winget won't update "portable" apps installed for one account (uv, FFmpeg) from an admin window
+        # (0x8A15007D), and wu always runs as admin. This runs winget as the same account without admin
+        # rights, through a one-off scheduled task that's always deleted. Returns its exit code and output.
+        function Invoke-WingetNotAdmin([string[]]$WgArgs, [string]$Message) {
+            $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+            $base = Join-Path $env:TEMP "wu-winget-user-$id"
+            $taskName = "wu-winget-$id"
+            $q = { param($s) "'" + "$s".Replace("'", "''") + "'" }
+            $inner = "Set-Content -LiteralPath $(& $q "$base.started") -Value 1`n" +
+                     "[Console]::OutputEncoding = [Text.Encoding]::UTF8`n" +
+                     "`$o = & $(& $q $wg.Source) $(($WgArgs | ForEach-Object { & $q $_ }) -join ' ') 2>&1 | Out-String`n" +
+                     "`$c = `$LASTEXITCODE`n" +
+                     "Set-Content -LiteralPath $(& $q "$base.txt") -Value `$o -Encoding UTF8`n" +
+                     "Set-Content -LiteralPath $(& $q "$base.tmp") -Value `$c`n" +
+                     "Rename-Item -LiteralPath $(& $q "$base.tmp") -NewName $(& $q "wu-winget-user-$id.code")"
+            $result = @{ Code = $null; Lines = @(); Error = $null }
+            try {
+                [IO.File]::WriteAllText("$base.ps1", $inner, (New-Object Text.UTF8Encoding $true))
+                $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                # conhost --headless: no window appears.
+                $action = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\conhost.exe') `
+                            -Argument "--headless `"$ps`" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$base.ps1`""
+                $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+                # Without these two, Windows won't start a task on a laptop that's running on battery.
+                $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+                $null = Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force -ErrorAction Stop
+                Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
+                $sw = [Diagnostics.Stopwatch]::StartNew(); $i = 0
+                while (-not (Test-Path -LiteralPath "$base.code")) {
+                    if ($sw.Elapsed.TotalSeconds -gt 30 -and -not (Test-Path -LiteralPath "$base.started")) { throw 'Windows didn''t start it (this account may not be the one signed in)' }
+                    if ($sw.Elapsed.TotalMinutes -gt 20) { throw 'it didn''t finish within 20 minutes' }
+                    Write-Status ("        {0} {1}  {2}" -f $spin[$i++ % 4], $Message, (Format-Elapsed $sw.Elapsed))
+                    Start-Sleep -Milliseconds 200
+                }
+                $result.Code = [int]"$(Get-Content -LiteralPath "$base.code" -Raw)".Trim()
+                $result.Lines = @([string](Get-Content -LiteralPath "$base.txt" -Raw -Encoding UTF8) -split "`r?`n" | ForEach-Object { ($_ -split "`r")[-1].Trim() } | Where-Object { $_ })
+            } catch {
+                $result.Error = $_.Exception.Message
+            } finally {
+                Write-Status ''
+                Write-Host "`r" -NoNewline
+                try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop } catch { }
+                foreach ($x in 'ps1', 'started', 'txt', 'tmp', 'code') { Remove-Item -LiteralPath "$base.$x" -Force -ErrorAction SilentlyContinue }
+            }
+            $result
         }
 
         # Parses winget's fixed-width tables (header line, then a line of dashes, then rows).
@@ -973,6 +1021,13 @@ namespace WuCli {
                 $code = -1
             }
             $hex = '{0:X8}' -f $code
+            $userWhy = $null
+            if ($hex -eq '8A15007D') {
+                Write-Line '        It''s installed for your account only, so trying again without administrator rights' DarkGray
+                $u = Invoke-WingetNotAdmin ($wgArgs + '--disable-interactivity') "Upgrading $($s.Name)..."
+                if ($null -ne $u.Code) { $code = $u.Code; $hex = '{0:X8}' -f $code; if ($code -ne 0) { $userWhy = $u.Lines | Select-Object -Last 1 } }
+                else { $userWhy = $u.Error }
+            }
             if ($code -eq 0) {
                 Write-Line ("        upgraded  ({0})" -f (Format-Elapsed $sw.Elapsed)) Green
                 $appResults[$s.Index] = 'Upgraded'
@@ -986,7 +1041,7 @@ namespace WuCli {
                 $appResults[$s.Index] = 'Upgraded (ignored an error code)'
             } else {
                 Write-Line ("        upgrade FAILED  {0}" -f (Format-WingetCode $code)) Red
-                $why = Get-WingetInstallerReason $s.Id $began
+                $why = if ($userWhy) { $userWhy } else { Get-WingetInstallerReason $s.Id $began }
                 if ($why) { Write-Line "        Reason: $why" Yellow }
                 $appResults[$s.Index] = 'Failed: ' + (Format-WingetCode $code)
             }
